@@ -47,6 +47,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/utsname.h>
+#include <sys/un.h>
 
 #include <ctype.h>
 #include <errno.h>
@@ -245,6 +246,30 @@ resolve_host(const char *name, int port, int logerr, char *cname, size_t clen)
 	struct addrinfo hints, *res;
 	int gaierr;
 	LogLevel loglevel = SYSLOG_LEVEL_DEBUG1;
+
+	if (name[0] == '/') {
+		struct sockaddr_un *sunaddr;
+
+		if (strlen(name) >= sizeof(sunaddr->sun_path))
+			fatal("%.100s: %.100s", name, strerror(ENAMETOOLONG));
+		/*
+		 * Fake up a struct addrinfo for AF_UNIX connections.
+		 * main() must check ai_family
+		 * and use free() not freeaddirinfo() for AF_UNIX.
+		 */
+		res = xmalloc(sizeof(*res) + sizeof(*sunaddr));
+		memset(res, 0, sizeof(*res) + sizeof(*sunaddr));
+		res->ai_addr = (struct sockaddr *)(res + 1);
+		res->ai_addrlen = sizeof(*sunaddr);
+		res->ai_family = AF_UNIX;
+		res->ai_socktype = SOCK_STREAM;
+		res->ai_protocol = PF_UNSPEC;
+		sunaddr = (struct sockaddr_un *)res->ai_addr;
+		sunaddr->sun_family = AF_UNIX;
+		strlcpy(sunaddr->sun_path, name, sizeof(sunaddr->sun_path));
+
+		return res;
+	}
 
 	if (port <= 0)
 		port = default_ssh_port();
@@ -660,8 +685,9 @@ main(int ac, char **av)
 {
 	struct ssh *ssh = NULL;
 	int i, r, opt, exit_status, use_syslog, direct, timeout_ms;
-	int was_addr, config_test = 0, dump_pubkeys = 0, opt_terminated = 0, want_final_pass = 0;
+	int was_addr = 0, config_test = 0, dump_pubkeys = 0, opt_terminated = 0, want_final_pass = 0;
 	int user_on_commandline = 0, user_was_default = 0, user_expanded = 0;
+	int port_on_commandline;
 	char *p, *cp, *line, *argv0, *logfile, *args;
 	char cname[NI_MAXHOST], thishost[NI_MAXHOST];
 	struct stat st;
@@ -1228,6 +1254,7 @@ main(int ac, char **av)
 	free(args);
 
 	/* Parse the configuration files */
+	port_on_commandline = options.port != -1;
 	process_config_files(options.host_arg, pw, 0, &want_final_pass);
 	if (want_final_pass)
 		debug("configuration requests final Match pass");
@@ -1246,15 +1273,32 @@ main(int ac, char **av)
 		options.hostname = xstrdup(host);
 	}
 
+	/* enforce HashKnownHosts for unix sockets (file names) to avoid
+	   corrupting the known_hosts file with reserved characters */
+	if (host[0] == '/') {
+		/*
+		 * A port is meaningless for a UNIX-domain socket, and a
+		 * non-default one would end up in the known_hosts entry.
+		 */
+		if (port_on_commandline)
+			fatal("%s: a port cannot be specified for a "
+			    "UNIX-domain socket", host);
+		debug("enabling HashKnownHosts for unix socket");
+		options.hash_known_hosts = 1;
+	}
+
 	/* Don't lowercase addresses, they will be explicitly canonicalised */
-	if ((was_addr = is_addr(host)) == 0)
+	if (host[0] != '/' && (was_addr = is_addr(host)) == 0)
 		lowercase(host);
 
 	/*
 	 * Try to canonicalize if requested by configuration or the
-	 * hostname is an address.
+	 * hostname is an address. UNIX-domain socket paths are never
+	 * canonicalized: resolve_host() accepts any path, so appending
+	 * a domain suffix would always "succeed" and change the path.
 	 */
-	if (options.canonicalize_hostname != SSH_CANONICALISE_NO || was_addr)
+	if (host[0] != '/' &&
+	    (options.canonicalize_hostname != SSH_CANONICALISE_NO || was_addr))
 		addrs = resolve_canonicalize(&host, options.port);
 
 	/*
@@ -1272,7 +1316,8 @@ main(int ac, char **av)
 	 */
 	direct = option_clear_or_none(options.proxy_command) &&
 	    option_clear_or_none(options.jump_host);
-	if (addrs == NULL && config_has_permitted_cnames(&options) && (direct ||
+	if (addrs == NULL && host[0] != '/' &&
+	    config_has_permitted_cnames(&options) && (direct ||
 	    options.canonicalize_hostname == SSH_CANONICALISE_ALWAYS)) {
 		if ((addrs = resolve_host(host, options.port,
 		    direct, cname, sizeof(cname))) == NULL) {
@@ -1374,6 +1419,10 @@ main(int ac, char **av)
 
 	if (options.port == 0)
 		options.port = default_ssh_port();
+	if (host[0] == '/' && options.port != default_ssh_port()) {
+		debug("ignoring Port %d for UNIX-domain socket", options.port);
+		options.port = default_ssh_port();
+	}
 	channel_set_af(ssh, options.address_family);
 	ssh_packet_set_qos(ssh, options.ip_qos_interactive,
 	    options.ip_qos_bulk);
@@ -1861,8 +1910,12 @@ main(int ac, char **av)
 #endif
 
  skip_connect:
-	if (addrs != NULL)
-		freeaddrinfo(addrs);
+	if (addrs != NULL) {
+		if (addrs->ai_family == AF_UNIX)
+			free(addrs);
+		else
+			freeaddrinfo(addrs);
+	}
 	exit_status = ssh_session2(ssh, cinfo);
 	ssh_conn_info_free(cinfo);
 	channel_free_channels(ssh);
