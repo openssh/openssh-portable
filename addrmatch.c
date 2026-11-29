@@ -1,4 +1,4 @@
-/*	$OpenBSD: addrmatch.c,v 1.20 2026/11/29 05:21:29 djm Exp $ */
+/*	$OpenBSD: addrmatch.c,v 1.21 2026/11/29 10:03:42 djm Exp $ */
 
 /*
  * Copyright (c) 2004-2008 Damien Miller <djm@mindrot.org>
@@ -83,8 +83,11 @@ addr_match_list(const char *addr, const char *_list)
 			}
 			continue;
 		} else {
-			/* If CIDR parse failed, try wildcard string match */
-			if (addr != NULL && match_pattern(addr, cp) == 1)
+			/*
+			 * If CIDR parse failed, try wildcard string match.
+			 * This is case-insensitive, as the CIDR match is.
+			 */
+			if (addr != NULL && match_hostname(addr, cp) == 1)
 				goto foundit;
 		}
 	}
