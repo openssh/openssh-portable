@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh.c,v 1.649 2026/11/28 02:01:19 djm Exp $ */
+/* $OpenBSD: ssh.c,v 1.650 2026/11/29 05:03:13 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1673,6 +1673,28 @@ main(int ac, char **av)
 		}
 	}
 
+	/*
+	 * Apply channels timeouts, if set. NB. this must happen before
+	 * muxclient() as a mux proxy client (-O proxy) returns from it and
+	 * skips connection setup, but still manages its own channels.
+	 */
+	channel_clear_timeouts(ssh);
+	for (j = 0; j < options.num_channel_timeouts; j++) {
+		double timeout;
+
+		debug3("applying channel timeout %s",
+		    options.channel_timeouts[j]);
+		if (parse_pattern_interval(options.channel_timeouts[j],
+		    &cp, &timeout) != 0) {
+			fatal_f("internal error: bad timeout %s",
+			    options.channel_timeouts[j]);
+		}
+		channel_add_timeout(ssh, cp, timeout);
+		free(cp);
+	}
+	channel_set_tcp_keepalives(ssh,
+	    options.tcp_keep_alive == SSH_KEEPALIVES_ALL);
+
 	if (muxclient_command != 0 && options.control_path == NULL)
 		fatal("No ControlPath specified for \"-O\" command");
 	/* NB. -Z only lists keys; it must not start a session via a master */
@@ -1710,24 +1732,6 @@ main(int ac, char **av)
 		timeout_ms = INT_MAX;
 	else
 		timeout_ms = options.connection_timeout * 1000;
-
-	/* Apply channels timeouts, if set */
-	channel_clear_timeouts(ssh);
-	for (j = 0; j < options.num_channel_timeouts; j++) {
-		double timeout;
-
-		debug3("applying channel timeout %s",
-		    options.channel_timeouts[j]);
-		if (parse_pattern_interval(options.channel_timeouts[j],
-		    &cp, &timeout) != 0) {
-			fatal_f("internal error: bad timeout %s",
-			    options.channel_timeouts[j]);
-		}
-		channel_add_timeout(ssh, cp, timeout);
-		free(cp);
-	}
-	channel_set_tcp_keepalives(ssh,
-	    options.tcp_keep_alive == SSH_KEEPALIVES_ALL);
 
 	/* Open a connection to the remote host. */
 	if (ssh_connect(ssh, host, options.host_arg, addrs, &hostaddr,
