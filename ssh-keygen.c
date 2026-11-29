@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.510 2026/11/29 08:29:27 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.511 2026/11/29 08:50:12 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -3858,6 +3858,10 @@ main(int argc, char **argv)
 	}
 	if (print_fingerprint && (delete_host || hash_hosts)) {
 		error("Cannot use -l with -H or -R.");
+		usage();
+	}
+	if (delete_host && (find_host || hash_hosts)) {
+		error("Cannot use -R with -F or -H.");
 		usage();
 	}
 	if (gen_krl) {
