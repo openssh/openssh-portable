@@ -1,4 +1,4 @@
-/*	$OpenBSD: addrmatch.c,v 1.19 2026/02/14 00:18:34 jsg Exp $ */
+/*	$OpenBSD: addrmatch.c,v 1.20 2026/11/29 05:21:29 djm Exp $ */
 
 /*
  * Copyright (c) 2004-2008 Damien Miller <djm@mindrot.org>
@@ -140,6 +140,7 @@ addr_match_cidr_list(const char *addr, const char *_list)
 			error_f("list entry \"%.100s\" contains invalid "
 			    "characters", cp);
 			ret = -1;
+			break;
 		}
 
 		/* Prefer CIDR address matching */
