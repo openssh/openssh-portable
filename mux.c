@@ -1,4 +1,4 @@
-/* $OpenBSD: mux.c,v 1.122 2026/11/28 02:35:02 djm Exp $ */
+/* $OpenBSD: mux.c,v 1.123 2026/11/29 05:37:46 djm Exp $ */
 /*
  * Copyright (c) 2002-2008 Damien Miller <djm@openbsd.org>
  *
@@ -547,8 +547,10 @@ mux_master_process_ext_info(struct ssh *ssh, u_int rid,
 
 	debug2_f("channel %d: info request", c->self);
 
-	if ((r = sshbuf_get_cstring(m, &name, NULL)) != 0)
-		fatal_fr(r, "parse");
+	if ((r = sshbuf_get_cstring(m, &name, NULL)) != 0) {
+		error_fr(r, "parse");
+		return -1;
+	}
 
 	if (strcmp(name, "connection") == 0) {
 		if ((msg = connection_info_message(ssh)) == NULL)
@@ -796,9 +798,6 @@ mux_master_process_open_fwd(struct ssh *ssh, u_int rid,
 	else
 		fwd.connect_host = connect_addr;
 
-	debug2_f("channel %d: request %s", c->self,
-	    (fwd_desc = format_forward(ftype, &fwd)));
-
 	if (ftype != MUX_FWD_LOCAL && ftype != MUX_FWD_REMOTE &&
 	    ftype != MUX_FWD_DYNAMIC) {
 		logit_f("invalid forwarding type %u", ftype);
@@ -809,6 +808,10 @@ mux_master_process_open_fwd(struct ssh *ssh, u_int rid,
 		    "Invalid forwarding request");
 		return 0;
 	}
+
+	debug2_f("channel %d: request %s", c->self,
+	    (fwd_desc = format_forward(ftype, &fwd)));
+
 	if (ftype == MUX_FWD_DYNAMIC && fwd.listen_path) {
 		logit_f("streamlocal and dynamic forwards "
 		    "are mutually exclusive");
@@ -970,6 +973,14 @@ mux_master_process_close_fwd(struct ssh *ssh, u_int rid,
 		fwd.connect_path = connect_addr;
 	else
 		fwd.connect_host = connect_addr;
+
+	if (ftype != MUX_FWD_LOCAL && ftype != MUX_FWD_REMOTE &&
+	    ftype != MUX_FWD_DYNAMIC) {
+		logit_f("invalid forwarding type %u", ftype);
+		reply_error(reply, MUX_S_FAILURE, rid,
+		    "Invalid forwarding request");
+		goto out;
+	}
 
 	debug2_f("channel %d: request cancel %s", c->self,
 	    (fwd_desc = format_forward(ftype, &fwd)));
