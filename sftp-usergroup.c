@@ -132,20 +132,31 @@ lookup_and_record(struct sftp_conn *conn,
 	freenames(groupnames, ngids);
 }
 
+/* qsort(3) comparison function for ids */
 static int
-has_id(u_int id, u_int *ids, u_int nids)
+id_cmp(const void *a, const void *b)
 {
-	u_int i;
+	u_int ida = *(const u_int *)a, idb = *(const u_int *)b;
+
+	if (ida == idb)
+		return 0;
+	return ida > idb ? 1 : -1;
+}
+
+/* Sorts an array of ids and removes duplicates. Returns the new length */
+static u_int
+uniq_ids(u_int *ids, u_int nids)
+{
+	u_int i, n;
 
 	if (nids == 0)
 		return 0;
-
-	/* XXX O(N^2) */
-	for (i = 0; i < nids; i++) {
-		if (ids[i] == id)
-			break;
+	qsort(ids, nids, sizeof(*ids), id_cmp);
+	for (i = n = 1; i < nids; i++) {
+		if (ids[i] != ids[n - 1])
+			ids[n++] = ids[i];
 	}
-	return i < nids;
+	return n;
 }
 
 static void
@@ -153,6 +164,14 @@ collect_ids_from_glob(glob_t *g, int user, u_int **idsp, u_int *nidsp)
 {
 	u_int id, i, n = 0, *ids = NULL;
 
+	*idsp = NULL;
+	*nidsp = 0;
+	/* XXX skip consequtive identical ids */
+	for (i = 0; g->gl_pathv[i] != NULL; i++)
+		; /* count entries */
+	if (i == 0)
+		return;
+	ids = xcalloc(i, sizeof(*ids));
 	for (i = 0; g->gl_pathv[i] != NULL; i++) {
 		if (g->gl_statv[i] == NULL) /* no stat information */
 			continue;
@@ -165,13 +184,10 @@ collect_ids_from_glob(glob_t *g, int user, u_int **idsp, u_int *nidsp)
 				continue; /* Already seen */
 			id = (u_int)g->gl_statv[i]->st_gid;
 		}
-		if (has_id(id, ids, n))
-			continue;
-		ids = xrecallocarray(ids, n, n + 1, sizeof(*ids));
 		ids[n++] = id;
 	}
 	*idsp = ids;
-	*nidsp = n;
+	*nidsp = uniq_ids(ids, n);
 }
 
 void
@@ -194,6 +210,14 @@ collect_ids_from_dirents(SFTP_DIRENT **d, int user, u_int **idsp, u_int *nidsp)
 {
 	u_int id, i, n = 0, *ids = NULL;
 
+	*idsp = NULL;
+	*nidsp = 0;
+	/* XXX skip consequtive identical ids */
+	for (i = 0; d[i] != NULL; i++)
+		; /* count entries */
+	if (i == 0)
+		return;
+	ids = xcalloc(i, sizeof(*ids));
 	for (i = 0; d[i] != NULL; i++) {
 		if (user) {
 			if (ruser_name((uid_t)(d[i]->a.uid)) != NULL)
@@ -204,13 +228,10 @@ collect_ids_from_dirents(SFTP_DIRENT **d, int user, u_int **idsp, u_int *nidsp)
 				continue; /* Already seen */
 			id = d[i]->a.gid;
 		}
-		if (has_id(id, ids, n))
-			continue;
-		ids = xrecallocarray(ids, n, n + 1, sizeof(*ids));
 		ids[n++] = id;
 	}
 	*idsp = ids;
-	*nidsp = n;
+	*nidsp = uniq_ids(ids, n);
 }
 
 void
