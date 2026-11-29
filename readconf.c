@@ -1,4 +1,4 @@
-/* $OpenBSD: readconf.c,v 1.425 2026/11/26 19:30:34 djm Exp $ */
+/* $OpenBSD: readconf.c,v 1.426 2026/11/29 09:45:35 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -742,12 +742,21 @@ expand_match_exec_or_include_path(const char *path, Options *options,
 static int
 match_cfg_line(Options *options, const char *full_line, int *acp, char ***avp,
     struct passwd *pw, const char *host_arg, const char *original_host,
-    const char *remote_command, int final_pass, int *want_final_pass,
-    const char *filename, int linenum)
+    const char *remote_command, int final_pass, int nevermatch,
+    int *want_final_pass, const char *filename, int linenum)
 {
 	char *arg, *oattrib = NULL, *attrib = NULL, *cmd, *host, *criteria;
 	const char *ruser;
 	int r, this_result, result = 1, attributes = 0, negate;
+
+	/*
+	 * If this line can never match (e.g. it was read from an Include
+	 * inside a Host/Match block that did not itself match), then only
+	 * check its syntax. Starting with a failed result ensures that no
+	 * "exec" commands are run, as for a failed prior predicate.
+	 */
+	if (nevermatch)
+		result = 0;
 
 	/*
 	 * Configuration is likely to be incomplete at this point so we
@@ -1919,7 +1928,8 @@ parse_pubkey_algos:
 		}
 		value = match_cfg_line(options, str, &ac, &av, pw, host,
 		    original_host, remote_command, flags & SSHCONF_FINAL,
-		    want_final_pass, filename, linenum);
+		    flags & SSHCONF_NEVERMATCH, want_final_pass,
+		    filename, linenum);
 		if (value < 0) {
 			error("%.200s line %d: Bad Match condition", filename,
 			    linenum);
