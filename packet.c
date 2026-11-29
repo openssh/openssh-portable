@@ -1,4 +1,4 @@
-/* $OpenBSD: packet.c,v 1.355 2026/11/28 02:08:17 djm Exp $ */
+/* $OpenBSD: packet.c,v 1.356 2026/11/29 05:05:35 dtucker Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1346,10 +1346,10 @@ ssh_packet_send2_wrapped(struct ssh *ssh)
 		/* clear padding */
 		explicit_bzero(cp, padlen);
 	}
-	/* sizeof (packet_len + pad_len + payload + padding) */
 	len = sshbuf_len(state->outgoing_packet);
 	cp = sshbuf_mutable_ptr(state->outgoing_packet);
-	if (cp == NULL) {
+	/* packet_len(4) + pad_len(1) + payload(min 1) + padding (min 4) */
+	if (cp == NULL || len < 10) {
 		r = SSH_ERR_INTERNAL_ERROR;
 		goto out;
 	}
