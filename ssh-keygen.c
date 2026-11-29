@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.507 2026/11/28 02:27:01 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.508 2026/11/29 05:18:02 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -978,18 +978,15 @@ do_fingerprint(struct passwd *pw)
 
 		/*
 		 * Try private keys first. Assume a key is private if
-		 * the first line is a "-----BEGIN ... PRIVATE KEY-----"
-		 * header and we're not reading from stdin (XXX support
-		 * private keys on stdin). Keep going afterwards: ssh(1)
-		 * and sshd(8) would use any public keys that follow, so
-		 * they must be listed too.
+		 * "SSH PRIVATE KEY" appears on the first line and we're
+		 * not reading from stdin (XXX support private keys on stdin).
 		 */
 		if (lnum == 1 && strcmp(identity_file, "-") != 0 &&
-		    strncmp(line, "-----BEGIN ", 11) == 0 &&
-		    strstr(line, "PRIVATE KEY") != NULL) {
+		    strstr(cp, "PRIVATE KEY") != NULL) {
+			free(line);
+			fclose(f);
 			fingerprint_private(path);
-			invalid = 0;
-			continue;
+			exit(0);
 		}
 
 		/*
