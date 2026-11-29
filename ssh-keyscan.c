@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keyscan.c,v 1.175 2026/11/25 17:08:58 djm Exp $ */
+/* $OpenBSD: ssh-keyscan.c,v 1.176 2026/11/29 04:46:38 djm Exp $ */
 /*
  * Copyright 1995, 1996 by David Mazieres <dm@lcs.mit.edu>.
  *
@@ -668,15 +668,22 @@ static void
 do_one_host(char *host)
 {
 	char *name = strnnsep(&host, " \t\n");
+	char *oname;
 	int j;
 
 	if (name == NULL)
 		return;
+	/*
+	 * The optional output name list is the next field. Don't let the
+	 * whitespace that separates it from the address list leak into it.
+	 */
+	if ((oname = strnnsep(&host, " \t\n")) == NULL)
+		oname = name;
 	for (j = KT_MIN; j <= KT_MAX; j *= 2) {
 		if (get_keytypes & j) {
 			while (ncon >= MAXCON)
 				conloop();
-			conalloc(name, *host ? host : name, j);
+			conalloc(name, oname, j);
 		}
 	}
 }
