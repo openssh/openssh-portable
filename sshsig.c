@@ -1,4 +1,4 @@
-/* $OpenBSD: sshsig.c,v 1.43 2026/11/25 08:48:52 djm Exp $ */
+/* $OpenBSD: sshsig.c,v 1.44 2026/11/29 10:00:57 djm Exp $ */
 /*
  * Copyright (c) 2019 Google LLC
  *
@@ -840,13 +840,13 @@ static int
 cert_filter_principals(const char *path, u_long linenum,
     char **principalsp, const struct sshkey *cert, uint64_t verify_time)
 {
-	char *cp, *oprincipals, *principals;
+	char *oprincipals, *principals;
 	const char *reason;
 	struct sshbuf *nprincipals;
 	int r = SSH_ERR_INTERNAL_ERROR, success = 0;
 	u_int i;
 
-	oprincipals = principals = *principalsp;
+	oprincipals = *principalsp;
 	*principalsp = NULL;
 
 	if ((nprincipals = sshbuf_new()) == NULL) {
@@ -854,24 +854,26 @@ cert_filter_principals(const char *path, u_long linenum,
 		goto out;
 	}
 
-	while ((cp = strsep(&principals, ",")) != NULL && *cp != '\0') {
-		/* Check certificate validity */
-		if ((r = sshkey_cert_check_authority(cert, 0, 0, verify_time,
-		    NULL, &reason)) != 0) {
-			debug("%s:%lu: principal \"%s\" not authorized: %s",
-			    path, linenum, cp, reason);
+	/* Check certificate validity */
+	if ((r = sshkey_cert_check_authority(cert, 0, 0, verify_time,
+	    NULL, &reason)) != 0) {
+		error("%s:%lu: certificate not authorized: %s",
+		    path, linenum, reason);
+		goto out;
+	}
+	/*
+	 * Return all principal names from the cert that are accepted by the
+	 * pattern-list as a whole, i.e. a negated match excludes the name.
+	 */
+	for (i = 0; i < cert->cert->nprincipals; i++) {
+		if (match_pattern_list(cert->cert->principals[i],
+		    oprincipals, 0) != 1)
 			continue;
-		}
-		/* Return all matching principal names from the cert */
-		for (i = 0; i < cert->cert->nprincipals; i++) {
-			if (match_pattern(cert->cert->principals[i], cp)) {
-				if ((r = sshbuf_putf(nprincipals, "%s%s",
-					sshbuf_len(nprincipals) != 0 ? "," : "",
-						cert->cert->principals[i])) != 0) {
-					error_f("buffer error");
-					goto out;
-				}
-			}
+		if ((r = sshbuf_putf(nprincipals, "%s%s",
+		    sshbuf_len(nprincipals) != 0 ? "," : "",
+		    cert->cert->principals[i])) != 0) {
+			error_f("buffer error");
+			goto out;
 		}
 	}
 	if (sshbuf_len(nprincipals) == 0) {
