@@ -1,4 +1,4 @@
-#	$OpenBSD: sshsig.sh,v 1.18 2026/11/25 08:49:18 djm Exp $
+#	$OpenBSD: sshsig.sh,v 1.19 2026/11/29 10:01:25 djm Exp $
 #	Placed in the Public Domain.
 
 tid="sshsig"
@@ -409,6 +409,21 @@ for t in $SIGNKEYS; do
 		-Overify-time=19850101 \
 		< $DATA >/dev/null 2>&1 || \
 		fail "failed signature for $t cert using wildcard principal"
+
+	# CA with negated principal; must take precedence over the wildcard
+	trace "$tid: key type $t find-principals cert negated principal"
+	(printf "!$sig_principal,*@example.com cert-authority " ;
+	 cat $CA_PUB) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y find-principals -s $sigfile \
+		-Overify-time=19850101 \
+		-f $OBJ/allowed_signers >/dev/null 2>&1 && \
+		fail "find-principals for $t cert returned negated principal"
+	trace "$tid: key type $t verify cert negated principal"
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		-Overify-time=19850101 \
+		< $DATA >/dev/null 2>&1 && \
+		fail "accepted signature for $t cert with negated principal"
 
 	# signing key listed as cert-authority
 	trace "$tid: key type $t verify signing key listed as CA"
