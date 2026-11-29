@@ -1,4 +1,4 @@
-/* $OpenBSD: channels.c,v 1.493 2026/11/29 09:36:15 djm Exp $ */
+/* $OpenBSD: channels.c,v 1.494 2026/11/29 09:52:34 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1665,6 +1665,15 @@ channel_pre_x11_open(struct ssh *ssh, Channel *c)
 		debug2("X11 rejected %d i%d/o%d",
 		    c->self, c->istate, c->ostate);
 		channel_force_close(ssh, c, 0);
+	} else if (c->ostate == CHAN_OUTPUT_WAIT_DRAIN) {
+		/*
+		 * EOF or close received before the initial packet was
+		 * complete. No more data will be accepted to complete it
+		 * and nothing else will drain the output buffer.
+		 */
+		debug2("channel %d: X11 connection closed before initial "
+		    "packet was complete", c->self);
+		channel_force_close(ssh, c, 0);
 	}
 }
 
@@ -2039,8 +2048,8 @@ channel_before_prepare_io_rdynamic(struct ssh *ssh, Channel *c)
 	have = sshbuf_len(c->output);
 	debug2("channel %d: pre_rdynamic: have %d", c->self, have);
 	/* sshbuf_dump(c->output, stderr); */
-	/* EOF received */
-	if (c->flags & CHAN_EOF_RCVD) {
+	/* EOF or close received */
+	if ((c->flags & (CHAN_EOF_RCVD|CHAN_CLOSE_RCVD)) != 0) {
 		if ((r = sshbuf_consume(c->output, have)) != 0)
 			fatal_fr(r, "channel %d: consume", c->self);
 		rdynamic_close(ssh, c);
