@@ -2482,7 +2482,7 @@ channel_handle_rfd(struct ssh *ssh, Channel *c)
 
 	force = c->isatty && c->detach_close && c->istate != CHAN_INPUT_CLOSED;
 
-	if (!force && (c->io_ready & SSH_CHAN_IO_RFD) == 0)
+	if (c->rfd == -1 || (!force && (c->io_ready & SSH_CHAN_IO_RFD) == 0))
 		return 1;
 	if ((avail = sshbuf_avail(c->input)) == 0)
 		return 1; /* Shouldn't happen */
