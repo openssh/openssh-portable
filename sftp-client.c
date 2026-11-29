@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-client.c,v 1.191 2026/11/29 04:56:17 djm Exp $ */
+/* $OpenBSD: sftp-client.c,v 1.192 2026/11/29 05:27:34 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -2080,7 +2080,7 @@ sftp_upload(struct sftp_conn *conn, const char *local_path,
 
 	TAILQ_INIT(&acks);
 
-	if ((local_fd = open(local_path, O_RDONLY)) == -1) {
+	if ((local_fd = open(local_path, O_RDONLY|O_NONBLOCK)) == -1) {
 		error("open local \"%s\": %s", local_path, strerror(errno));
 		return(-1);
 	}
@@ -2094,6 +2094,7 @@ sftp_upload(struct sftp_conn *conn, const char *local_path,
 		close(local_fd);
 		return(-1);
 	}
+	unset_nonblock(local_fd);
 	stat_to_attrib(&sb, &a);
 
 	a.flags &= ~SSH2_FILEXFER_ATTR_SIZE;
