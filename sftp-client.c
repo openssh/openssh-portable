@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-client.c,v 1.190 2026/11/29 04:27:34 djm Exp $ */
+/* $OpenBSD: sftp-client.c,v 1.191 2026/11/29 04:56:17 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -1899,12 +1899,17 @@ sftp_download(struct sftp_conn *conn, const char *remote_path,
 			logit("File \"%s\" was not modified", local_path);
 		else if (fsync_flag) {
 			debug("syncing \"%s\"", local_path);
-			if (fsync(local_fd) == -1)
+			if (fsync(local_fd) == -1) {
 				error("local sync \"%s\": %s",
 				    local_path, strerror(errno));
+				status = SSH2_FX_FAILURE;
+			}
 		}
 	}
-	close(local_fd);
+	if (close(local_fd) == -1) {
+		error("close local \"%s\": %s", local_path, strerror(errno));
+		status = SSH2_FX_FAILURE;
+	}
 	sshbuf_free(msg);
 	free(handle);
 
