@@ -1,4 +1,4 @@
-#	$OpenBSD: knownhosts-command.sh,v 1.5 2026/06/14 04:08:05 djm Exp $
+#	$OpenBSD: knownhosts-command.sh,v 1.6 2026/11/29 10:29:08 djm Exp $
 #	Placed in the Public Domain.
 
 tid="known hosts command "
@@ -37,6 +37,14 @@ exit 1
 _EOF
 chmod a+x $OBJ/knownhosts_command
 ${SSH} -F $OBJ/ssh_proxy x true && fail "ssh connect succeeded with bad exit"
+
+# A command that cannot be started must not be ignored, even when the
+# host key is known from elsewhere.
+verbose "missing command"
+rm -f $OBJ/knownhosts_command_missing
+${SSH} -F $OBJ/ssh_proxy -oUserKnownHostsFile=$OBJ/known_hosts \
+    -oKnownHostsCommand=$OBJ/knownhosts_command_missing x true && \
+    fail "ssh connect succeeded with missing command"
 
 cp $OBJ/sshd_proxy $OBJ/sshd_proxy.bak
 for keytype in ${SSH_HOSTKEY_TYPES} ; do
