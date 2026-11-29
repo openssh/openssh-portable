@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-server.c,v 1.159 2026/11/27 18:52:41 djm Exp $ */
+/* $OpenBSD: sftp-server.c,v 1.160 2026/11/29 09:05:10 djm Exp $ */
 /*
  * Copyright (c) 2000-2004 Markus Friedl.  All rights reserved.
  *
@@ -1680,6 +1680,7 @@ process_extended_copy_data(uint32_t id)
 	}
 
 	/* Process the request in chunks. */
+	status = SSH2_FX_OK;
 	while (read_len > 0 || copy_until_eof) {
 		len = MINIMUM(sizeof(buf), read_len);
 		read_len -= len;
@@ -1706,9 +1707,6 @@ process_extended_copy_data(uint32_t id)
 		}
 		handle_update_write(write_handle, len);
 	}
-
-	if (read_len == 0)
-		status = SSH2_FX_OK;
 
  out:
 	send_status(id, status);
