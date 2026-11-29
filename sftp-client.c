@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-client.c,v 1.189 2026/10/30 08:53:23 djm Exp $ */
+/* $OpenBSD: sftp-client.c,v 1.190 2026/11/29 04:27:34 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -2250,7 +2250,19 @@ sftp_upload(struct sftp_conn *conn, const char *local_path,
 		attrib_clear(&t);
 		t.flags = SSH2_FILEXFER_ATTR_SIZE;
 		t.size = highwater;
-		sftp_fsetstat(conn, handle, handle_len, &t);
+		/*
+		 * The truncation may legitimately fail, e.g. when the
+		 * destination is a device or the server refuses fsetstat.
+		 * This only matters if it leaves stale data from a previous,
+		 * longer file after the end of what was just written.
+		 */
+		if (sftp_fsetstat(conn, handle, handle_len, &t) != 0 &&
+		    (sftp_stat(conn, remote_path, 1, &c) != 0 ||
+		    (c.flags & SSH2_FILEXFER_ATTR_SIZE) == 0 ||
+		    c.size > highwater)) {
+			error("truncate remote \"%s\" failed", remote_path);
+			status = SSH2_FX_FAILURE;
+		}
 	}
 
 	if (close(local_fd) == -1) {
