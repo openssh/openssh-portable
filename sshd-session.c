@@ -1,4 +1,4 @@
-/* $OpenBSD: sshd-session.c,v 1.30 2026/11/28 02:33:49 djm Exp $ */
+/* $OpenBSD: sshd-session.c,v 1.31 2026/11/29 05:24:41 djm Exp $ */
 /*
  * SSH2 implementation:
  * Privilege Separation:
@@ -1296,6 +1296,9 @@ main(int ac, char **av)
 
 	ssh_packet_set_timeout(ssh, options.client_alive_interval,
 	    options.client_alive_count_max);
+	/* The key state has preauth QoS; a Match block may have changed it */
+	ssh_packet_set_qos(ssh, options.ip_qos_interactive,
+	    options.ip_qos_bulk);
 
 	/* Try to send all our hostkeys to the client */
 	notify_hostkeys(ssh);
