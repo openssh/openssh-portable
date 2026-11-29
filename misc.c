@@ -1,4 +1,4 @@
-/* $OpenBSD: misc.c,v 1.226 2026/11/28 02:41:23 djm Exp $ */
+/* $OpenBSD: misc.c,v 1.227 2026/11/29 05:36:10 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2005-2020 Damien Miller.  All rights reserved.
@@ -1646,17 +1646,17 @@ char *
 tohex(const void *vp, size_t l)
 {
 	const u_char *p = (const u_char *)vp;
-	char b[3], *r;
-	size_t i, hl;
+	const char hex[] = "0123456789abcdef";
+	char *r;
+	size_t i, j;
 
 	if (l > 65536)
 		return xstrdup("tohex: length > 65536");
 
-	hl = l * 2 + 1;
-	r = xcalloc(1, hl);
-	for (i = 0; i < l; i++) {
-		snprintf(b, sizeof(b), "%02x", p[i]);
-		strlcat(r, b, hl);
+	r = xcalloc(1, l * 2 + 1);
+	for (i = j = 0; i < l; i++) {
+		r[j++] = hex[(p[i] >> 4) & 0xf];
+		r[j++] = hex[p[i] & 0xf];
 	}
 	return (r);
 }
