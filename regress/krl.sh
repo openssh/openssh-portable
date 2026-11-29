@@ -1,4 +1,4 @@
-#	$OpenBSD: krl.sh,v 1.15 2026/11/28 02:27:44 djm Exp $
+#	$OpenBSD: krl.sh,v 1.16 2026/11/29 05:33:50 djm Exp $
 #	Placed in the Public Domain.
 
 tid="key revocation lists"
@@ -214,6 +214,14 @@ for f in $OBJ/krl-keys $OBJ/krl-cert $OBJ/krl-all \
 done
 
 test_all
+
+# This should fail; a certificate cannot be a CA key.
+verbose "$tid: CA specified as certificate"
+$SSHKEYGEN -s $OBJ/revoked-ca2 -I "revoked CA" $OBJ/revoked-ca.pub \
+	>/dev/null 2>&1 || fatal "$SSHKEYGEN sign CA failed"
+$SSHKEYGEN -kf $OBJ/krl-serial-cacert -s $OBJ/revoked-ca-cert.pub \
+	$OBJ/revoked-serials >/dev/null 2>&1 && \
+	fatal "$SSHKEYGEN KRL succeeded unexpectedly"
 
 # Check that a '#' inside a key ID is not mistaken for the start of a comment.
 verbose "$tid: key ID containing comment character"
