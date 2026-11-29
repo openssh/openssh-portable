@@ -1,4 +1,4 @@
-/* $OpenBSD: channels.c,v 1.492 2026/11/29 09:28:49 djm Exp $ */
+/* $OpenBSD: channels.c,v 1.493 2026/11/29 09:36:15 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -2264,7 +2264,7 @@ channel_post_port_listener(struct ssh *ssh, Channel *c)
 		rtype = "direct-streamlocal@openssh.com";
 	} else if (c->host_port == 0) {
 		nextstate = SSH_CHANNEL_DYNAMIC;
-		rtype = "dynamic-tcpip";
+		rtype = "direct-tcpip";
 	} else {
 		nextstate = SSH_CHANNEL_OPENING;
 		rtype = "direct-tcpip";
