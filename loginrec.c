@@ -1714,6 +1714,7 @@ record_failed_login(struct ssh *ssh, const char *username, const char *hostname,
 	socklen_t fromlen = sizeof(li.hostaddr);
 	time_t t;
 	struct stat fst;
+	off_t extra;
 
 	if (geteuid() != 0)
 		return;
@@ -1751,6 +1752,17 @@ record_failed_login(struct ssh *ssh, const char *username, const char *hostname,
 	if (atomicio(vwrite, fd, &ut, sizeof(ut)) != sizeof(ut)) {
 		error("Failed to write to %s: %s", _PATH_BTMP,
 		    strerror(errno));
+		/*
+		 * A short write (e.g. on a full filesystem) may have left
+		 * part of the record behind. Readers assume fixed-size
+		 * records, so trim the file back to a whole number of them.
+		 */
+		if (fstat(fd, &fst) == 0 &&
+		    (extra = fst.st_size % (off_t)sizeof(ut)) != 0 &&
+		    ftruncate(fd, fst.st_size - extra) == -1) {
+			error("Failed to truncate %s: %s", _PATH_BTMP,
+			    strerror(errno));
+		}
 	}
 out:
 	close(fd);
