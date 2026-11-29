@@ -1,4 +1,4 @@
-/* $OpenBSD: hostfile.c,v 1.102 2026/10/30 08:23:58 djm Exp $ */
+/* $OpenBSD: hostfile.c,v 1.103 2026/11/29 10:31:33 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -560,7 +560,11 @@ add_host_to_hostfile(const char *filename, const char *host,
 		return 0;
 	}
 	success = write_host_entry(f, host, NULL, key, store_hash);
-	fclose(f);
+	/* Some filesystems don't report a failed write until close */
+	if (fclose(f) != 0) {
+		error_f("fclose \"%s\": %s", filename, strerror(errno));
+		success = 0;
+	}
 	return success;
 }
 
