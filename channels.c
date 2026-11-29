@@ -1,4 +1,4 @@
-/* $OpenBSD: channels.c,v 1.491 2026/11/28 07:08:20 djm Exp $ */
+/* $OpenBSD: channels.c,v 1.492 2026/11/29 09:28:49 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -632,8 +632,8 @@ channel_new(struct ssh *ssh, char *ctype, int type, int rfd, int wfd, int efd,
 	c->ctl_chan = -1;
 	c->delayed = 1;		/* prevent call to channel_post handler */
 	c->inactive_deadline = lookup_timeout(ssh, c->ctype);
-	/* channels created already open need a last used time for timeouts */
-	if (type == SSH_CHANNEL_OPEN)
+	/* channels created open/opening need a last used time for timeouts */
+	if (type == SSH_CHANNEL_OPEN || type == SSH_CHANNEL_OPENING)
 		channel_set_used_time(ssh, c);
 	TAILQ_INIT(&c->status_confirms);
 	channel_classify(ssh, c);
@@ -1093,6 +1093,15 @@ channel_still_open(struct ssh *ssh)
 		case SSH_CHANNEL_LARVAL:
 			continue;
 		case SSH_CHANNEL_OPENING:
+			/*
+			 * An open that the peer has left unanswered for
+			 * longer than the channel's inactivity timeout no
+			 * longer counts as an open channel.
+			 */
+			if (channel_get_expiry(ssh, c) != 0 &&
+			    monotime_double() >= channel_get_expiry(ssh, c))
+				continue;
+			return 1;
 		case SSH_CHANNEL_OPEN:
 		case SSH_CHANNEL_RDYNAMIC_FINISH:
 		case SSH_CHANNEL_X11_OPEN:
@@ -3014,6 +3023,16 @@ channel_handler(struct ssh *ssh, int table, struct timespec *timeout)
 				c->delayed = 0;
 			else
 				continue;
+		}
+		/*
+		 * The timeout of an unanswered open must interrupt poll() too.
+		 * The channel remains after it has expired, so a deadline that
+		 * has passed must not be set again.
+		 */
+		if (timeout != NULL && c->type == SSH_CHANNEL_OPENING &&
+		    channel_get_expiry(ssh, c) > now) {
+			ptimeout_deadline_monotime_double(timeout,
+			    channel_get_expiry(ssh, c));
 		}
 		if (ftab[c->type] != NULL) {
 			if (table == CHAN_PRE && c->type == SSH_CHANNEL_OPEN &&
