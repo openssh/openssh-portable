@@ -1,4 +1,4 @@
-/* $OpenBSD: servconf.c,v 1.462 2026/10/30 08:07:36 djm Exp $ */
+/* $OpenBSD: servconf.c,v 1.463 2026/11/29 10:26:05 djm Exp $ */
 /*
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
  *                    All rights reserved
@@ -2018,12 +2018,16 @@ process_server_config_line_depth(ServerOptions *options, char *line,
 				}
 				if (*activep && *doubleptr < 0.0) {
 					*doubleptr = dvalue;
-					options->per_source_penalty.enabled = 1;
+					/* implicitly enable unless already set */
+					if (options->per_source_penalty.enabled == -1)
+						options->per_source_penalty.enabled = 1;
 				}
 			} else if (intptr != NULL) {
 				if (*activep && *intptr == -1) {
 					*intptr = value;
-					options->per_source_penalty.enabled = 1;
+					/* implicitly enable unless already set */
+					if (options->per_source_penalty.enabled == -1)
+						options->per_source_penalty.enabled = 1;
 				}
 			} else {
 				fatal_f("%s line %d: internal error",
