@@ -1,4 +1,4 @@
-/* $OpenBSD: scp.c,v 1.281 2026/11/28 02:24:49 djm Exp $ */
+/* $OpenBSD: scp.c,v 1.282 2026/11/29 10:09:28 djm Exp $ */
 /*
  * scp - secure remote copy.  This is basically patched BSD rcp which
  * uses ssh to do the data transfer (instead of using rcmd).
@@ -2061,6 +2061,7 @@ throughlocal_sftp(struct sftp_conn *from, struct sftp_conn *to,
 	char *target = NULL, *filename = NULL, *abs_dst = NULL;
 	char *abs_src = NULL, *tmp = NULL, *user = NULL;
 	glob_t g;
+	Attrib a;
 	int i, r, targetisdir, err = 0;
 
 	if ((filename = basename(src)) == NULL)
@@ -2102,6 +2103,24 @@ throughlocal_sftp(struct sftp_conn *from, struct sftp_conn *to,
 			err = -1;
 			goto out;
 		}
+	}
+
+	if (g.gl_matchc > 1 && !targetisdir) {
+		if (sftp_stat(to, target, 1, NULL) == 0) {
+			error("Multiple files match pattern, but destination "
+			    "\"%s\" is not a directory", targ);
+			err = -1;
+			goto out;
+		}
+		debug2_f("creating destination \"%s\"", target);
+		attrib_clear(&a);
+		a.flags |= SSH2_FILEXFER_ATTR_PERMISSIONS;
+		a.perm = 0777;
+		if (sftp_mkdir(to, target, &a, 1) != 0) {
+			err = -1; /* error already logged */
+			goto out;
+		}
+		targetisdir = 1;
 	}
 
 	for (i = 0; g.gl_pathv[i] && !interrupted; i++) {
