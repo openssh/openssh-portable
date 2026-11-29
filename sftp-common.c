@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-common.c,v 1.38 2026/10/30 02:28:56 djm Exp $ */
+/* $OpenBSD: sftp-common.c,v 1.39 2026/11/29 04:22:21 djm Exp $ */
 /*
  * Copyright (c) 2001 Markus Friedl.  All rights reserved.
  * Copyright (c) 2001 Damien Miller.  All rights reserved.
@@ -139,9 +139,12 @@ decode_attrib(struct sshbuf *b, Attrib *a)
 		if (count > 0x100000)
 			return SSH_ERR_INVALID_FORMAT;
 		for (i = 0; i < count; i++) {
-			if ((r = sshbuf_get_cstring(b, &type, NULL)) != 0 ||
-			    (r = sshbuf_get_string(b, &data, &dlen)) != 0)
+			if ((r = sshbuf_get_cstring(b, &type, NULL)) != 0)
 				return r;
+			if ((r = sshbuf_get_string(b, &data, &dlen)) != 0) {
+				free(type);
+				return r;
+			}
 			debug3("Got file attribute \"%.100s\" len %zu",
 			    type, dlen);
 			free(type);
