@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp.c,v 1.268 2026/11/28 02:21:11 djm Exp $ */
+/* $OpenBSD: sftp.c,v 1.269 2026/11/29 10:24:02 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -861,6 +861,7 @@ do_ls_dir(struct sftp_conn *conn, const char *path,
 	int n;
 	u_int c = 1, colspace = 0, columns = 1;
 	SFTP_DIRENT **d;
+	char *tmp, *prefix;
 
 	if ((n = sftp_readdir(conn, path, &d)) != 0)
 		return (n);
@@ -868,7 +869,6 @@ do_ls_dir(struct sftp_conn *conn, const char *path,
 	if (!(lflag & LS_SHORT_VIEW)) {
 		u_int m = 0, width = 80;
 		struct winsize ws;
-		char *tmp;
 
 		/* Count entries for sort and find longest filename */
 		for (n = 0; d[n] != NULL; n++) {
@@ -897,16 +897,24 @@ do_ls_dir(struct sftp_conn *conn, const char *path,
 		qsort(d, n, sizeof(*d), sdirent_comp);
 	}
 
+	/*
+	 * The part of the path that is displayed before each filename is
+	 * the same for every entry, so prepare it once rather than copying
+	 * and stripping the whole path (which may be a long, server-supplied
+	 * pwd) for each of a potentially large number of entries.
+	 */
+	tmp = sftp_path_append(path, "");
+	prefix = path_strip(tmp, strip_path);
+	free(tmp);
+
 	get_remote_user_groups_from_dirents(conn, d);
 	for (n = 0; d[n] != NULL && !interrupted; n++) {
-		char *tmp, *fname;
+		char *fname;
 
 		if (d[n]->filename[0] == '.' && !(lflag & LS_SHOW_ALL))
 			continue;
 
-		tmp = sftp_path_append(path, d[n]->filename);
-		fname = path_strip(tmp, strip_path);
-		free(tmp);
+		xasprintf(&fname, "%s%s", prefix, d[n]->filename);
 
 		if (lflag & LS_LONG_VIEW) {
 			if ((lflag & (LS_NUMERIC_VIEW|LS_SI_UNITS)) != 0 ||
@@ -942,6 +950,7 @@ do_ls_dir(struct sftp_conn *conn, const char *path,
 	if (!(lflag & LS_LONG_VIEW) && (c != 1))
 		printf("\n");
 
+	free(prefix);
 	sftp_free_dirents(d);
 	return (0);
 }
