@@ -1,4 +1,4 @@
-/* $OpenBSD: sshd.c,v 1.636 2026/11/25 21:08:49 djm Exp $ */
+/* $OpenBSD: sshd.c,v 1.637 2026/11/29 08:20:24 djm Exp $ */
 /*
  * Copyright (c) 2000, 2001, 2002 Markus Friedl.  All rights reserved.
  * Copyright (c) 2002 Niels Provos.  All rights reserved.
@@ -327,6 +327,31 @@ child_exit(pid_t pid, int status)
 }
 
 /*
+ * Check whether a child that has exited signalled successful authentication
+ * on its startup pipe before doing so. The accept loop may not have read the
+ * pipe yet, but anything the child wrote is there to be read by the time its
+ * exit status has been collected.
+ * Returns 1 if the child completed authentication or 0 otherwise.
+ */
+static int
+child_auth_done(struct early_child *child)
+{
+	int early = child->early;
+	char c;
+
+	if (child->pipefd == -1 || child->config != NULL)
+		return 0;
+	/* NB. startup pipe is non-blocking */
+	while (read(child->pipefd, &c, sizeof(c)) == 1) {
+		if (early && c == '\0')
+			early = 0; /* child had finished preliminaries */
+		else
+			return !early && c == '\001';
+	}
+	return 0;
+}
+
+/*
  * Reap a child entry that has exited, as previously flagged
  * using child_exit().
  * Handles logging of exit condition and will finalise the child if its pipe
@@ -338,6 +363,18 @@ child_reap(struct early_child *child)
 	LogLevel level = SYSLOG_LEVEL_DEBUG1;
 	int was_crash, penalty_type = SRCLIMIT_PENALTY_NONE;
 	const char *child_status;
+
+	/*
+	 * A child that completed authentication is no longer of interest.
+	 * Its exit status is that of the user's session and must not be
+	 * logged or penalised as a preauth failure. The accept loop will
+	 * finish with the child when it sees the startup pipe close.
+	 */
+	if (child_auth_done(child)) {
+		debug2_f("child %ld for %s auth done", (long)child->pid,
+		    child->id);
+		goto out;
+	}
 
 	if (child->config)
 		child_status = " (sending config)";
@@ -415,6 +452,7 @@ child_reap(struct early_child *child)
 	if (child->have_addr)
 		srclimit_penalise(&child->addr, penalty_type);
 
+ out:
 	child->pid = -1;
 	child->have_status = 0;
 	if (child->pipefd == -1)
