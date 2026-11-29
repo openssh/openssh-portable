@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.266 2026/11/28 02:33:49 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.267 2026/11/29 09:04:07 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -1586,6 +1586,9 @@ mm_answer_keyverify(struct ssh *ssh, int sock, struct sshbuf *m)
 		valid_data = monitor_valid_hostbasedblob(data, datalen,
 		    hostbased_cuser, hostbased_chost);
 		auth_method = "hostbased";
+		auth2_record_info(authctxt,
+		    "client user \"%.100s\", client host \"%.100s\"",
+		    hostbased_cuser, hostbased_chost);
 		break;
 	default:
 		valid_data = 0;
@@ -1608,6 +1611,8 @@ mm_answer_keyverify(struct ssh *ssh, int sock, struct sshbuf *m)
 	    (ret != 0) ? ": " : "", (ret != 0) ? ssh_err(ret) : "");
 
 	if (ret == 0 && key_blobtype == MM_USERKEY && sig_details != NULL) {
+		auth2_record_info(authctxt, "signature count = %u",
+		    sig_details->sk_counter);
 		req_presence = (options.pubkey_auth_options &
 		    PUBKEYAUTH_TOUCH_REQUIRED) ||
 		    !key_opts->no_require_user_presence;
