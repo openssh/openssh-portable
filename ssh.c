@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh.c,v 1.650 2026/11/29 05:03:13 djm Exp $ */
+/* $OpenBSD: ssh.c,v 1.651 2026/11/29 05:26:03 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -2400,7 +2400,7 @@ load_public_identity_files(const struct ssh_conn_info *cinfo)
 #ifdef ENABLE_PKCS11
 	struct sshkey **keys = NULL;
 	char **comments = NULL;
-	int nkeys;
+	int nkeys, r;
 #endif /* PKCS11 */
 
 	n_ids = n_certs = 0;
@@ -2421,6 +2421,15 @@ load_public_identity_files(const struct ssh_conn_info *cinfo)
 	    &keys, &comments)) > 0) {
 		for (i = 0; i < nkeys; i++) {
 			if (n_ids >= SSH_MAX_IDENTITY_FILES) {
+				sshkey_free(keys[i]);
+				free(comments[i]);
+				continue;
+			}
+			/* Check RSA keys size and discard if undersized */
+			if ((r = sshkey_check_rsa_length(keys[i],
+			    options.required_rsa_size)) != 0) {
+				debug_fr(r, "ignoring %s PKCS#11 key \"%s\"",
+				    sshkey_ssh_name(keys[i]), comments[i]);
 				sshkey_free(keys[i]);
 				free(comments[i]);
 				continue;
