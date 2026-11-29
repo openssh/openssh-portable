@@ -1,4 +1,4 @@
-/*	$OpenBSD: sftp-realpath.c,v 1.3 2026/10/29 04:41:59 djm Exp $ */
+/*	$OpenBSD: sftp-realpath.c,v 1.4 2026/11/29 05:29:07 djm Exp $ */
 /*
  * Copyright (c) 2003 Constantin S. Svintsoff <kostik@iclub.nsu.ru>
  *
@@ -120,8 +120,11 @@ sftp_realpath(const char *path, char *resolved)
 		memcpy(next_token, left, s - left);
 		next_token[s - left] = '\0';
 		left_len -= s - left;
-		if (p != NULL)
+		if (p != NULL) {
+			/* Skip the separator too. */
+			left_len--;
 			memmove(left, s + 1, left_len + 1);
+		}
 		if (resolved[resolved_len - 1] != '/') {
 			if (resolved_len + 1 >= PATH_MAX) {
 				errno = ENAMETOOLONG;
