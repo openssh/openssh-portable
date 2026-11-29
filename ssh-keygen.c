@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.511 2026/11/29 08:50:12 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.512 2026/11/29 09:21:40 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -713,6 +713,8 @@ do_convert_from_pkcs8(struct sshkey **k, int *private)
 			fatal("sshkey_new failed");
 		if (((*k)->ecdsa_nid = sshkey_ecdsa_fixup_group(pubkey)) == -1)
 			fatal("sshkey_ecdsa_fixup_group failed");
+		if (sshkey_curve_nid_to_name((*k)->ecdsa_nid) == NULL)
+			fatal_f("unsupported EC curve");
 		(*k)->type = KEY_ECDSA;
 		(*k)->pkey = pubkey;
 		pubkey = NULL;

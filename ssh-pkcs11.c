@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-pkcs11.c,v 1.79 2026/10/30 02:02:22 djm Exp $ */
+/* $OpenBSD: ssh-pkcs11.c,v 1.80 2026/11/29 09:21:40 djm Exp $ */
 /*
  * Copyright (c) 2010 Markus Friedl.  All rights reserved.
  * Copyright (c) 2014 Pedro Martelletto. All rights reserved.
@@ -946,6 +946,10 @@ pkcs11_fetch_ecdsa_pubkey(struct pkcs11_provider *p, CK_ULONG slotidx,
 		error("couldn't get curve nid");
 		goto fail;
 	}
+	if (sshkey_curve_nid_to_name(nid) == NULL) {
+		error("unsupported EC curve");
+		goto fail;
+	}
 
 	key = sshkey_new(KEY_UNSPEC);
 	if (key == NULL) {
@@ -1324,6 +1328,10 @@ pkcs11_fetch_x509_pubkey(struct pkcs11_provider *p, CK_ULONG slotidx,
 		nid = sshkey_ecdsa_key_to_nid(ec);
 		if (nid < 0) {
 			error("couldn't get curve nid");
+			goto out;
+		}
+		if (sshkey_curve_nid_to_name(nid) == NULL) {
+			error("unsupported EC curve");
 			goto out;
 		}
 
