@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.508 2026/11/29 05:18:02 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.509 2026/11/29 05:31:01 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -2534,6 +2534,11 @@ do_gen_krl(struct passwd *pw, int updating, const char *ca_key_path,
 			tmp = tilde_expand_filename(ca_key_path, pw->pw_uid);
 			if ((r = sshkey_load_public(tmp, &ca, NULL)) != 0)
 				fatal_r(r, "Cannot load CA public key %s", tmp);
+			/* Certificates are only ever signed by plain keys */
+			if (sshkey_is_cert(ca)) {
+				fatal("%s is a certificate and cannot be "
+				    "used as a CA key", tmp);
+			}
 			free(tmp);
 		}
 	}
