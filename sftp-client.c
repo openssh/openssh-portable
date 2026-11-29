@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-client.c,v 1.192 2026/11/29 05:27:34 djm Exp $ */
+/* $OpenBSD: sftp-client.c,v 1.193 2026/11/29 09:31:39 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -1879,21 +1879,25 @@ sftp_download(struct sftp_conn *conn, const char *remote_path,
 			status = SSH2_FX_OK;
 		/* Override umask and utimes if asked */
 #ifdef HAVE_FCHMOD
-		if (preserve_flag && fchmod(local_fd, mode) == -1)
+		if (preserve_flag && fchmod(local_fd, mode) == -1) {
 #else
-		if (preserve_flag && chmod(local_path, mode) == -1)
+		if (preserve_flag && chmod(local_path, mode) == -1) {
 #endif /* HAVE_FCHMOD */
 			error("local chmod \"%s\": %s", local_path,
 			    strerror(errno));
+			status = SSH2_FX_FAILURE;
+		}
 		if (preserve_flag &&
 		    (a->flags & SSH2_FILEXFER_ATTR_ACMODTIME)) {
 			struct timeval tv[2];
 			tv[0].tv_sec = a->atime;
 			tv[1].tv_sec = a->mtime;
 			tv[0].tv_usec = tv[1].tv_usec = 0;
-			if (utimes(local_path, tv) == -1)
+			if (utimes(local_path, tv) == -1) {
 				error("local set times \"%s\": %s",
 				    local_path, strerror(errno));
+				status = SSH2_FX_FAILURE;
+			}
 		}
 		if (resume_flag && !lmodified)
 			logit("File \"%s\" was not modified", local_path);
@@ -2277,8 +2281,9 @@ sftp_upload(struct sftp_conn *conn, const char *local_path,
 	}
 
 	/* Override umask and utimes if asked */
-	if (preserve_flag)
-		sftp_fsetstat(conn, handle, handle_len, &a);
+	if (preserve_flag &&
+	    sftp_fsetstat(conn, handle, handle_len, &a) != 0)
+		status = SSH2_FX_FAILURE;
 
 	if (fsync_flag)
 		(void)sftp_fsync(conn, handle, handle_len);
@@ -2756,8 +2761,9 @@ sftp_crossload(struct sftp_conn *from, struct sftp_conn *to,
 			status = SSH2_FX_OK;
 		if (to_handle != NULL) {
 			/* Need to resend utimes after write */
-			if (preserve_flag)
-				sftp_fsetstat(to, to_handle, to_handle_len, a);
+			if (preserve_flag && sftp_fsetstat(to, to_handle,
+			    to_handle_len, a) != 0)
+				status = SSH2_FX_FAILURE;
 			sftp_close(to, to_handle, to_handle_len);
 		}
 	}
