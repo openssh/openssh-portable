@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.267 2026/11/29 09:04:07 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.268 2026/11/29 09:46:47 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -464,7 +464,7 @@ monitor_child_postauth(struct ssh *ssh, struct monitor *pmonitor)
 	monitor_permit(mon_dispatch, MONITOR_REQ_SIGN, 1);
 	monitor_permit(mon_dispatch, MONITOR_REQ_TERM, 1);
 
-	if (auth_opts->permit_pty_flag) {
+	if (auth_opts->permit_pty_flag && options.permit_tty) {
 		monitor_permit(mon_dispatch, MONITOR_REQ_PTY, 1);
 		monitor_permit(mon_dispatch, MONITOR_REQ_PTYCLEANUP, 1);
 	}
