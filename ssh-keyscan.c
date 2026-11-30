@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keyscan.c,v 1.176 2026/11/29 04:46:38 djm Exp $ */
+/* $OpenBSD: ssh-keyscan.c,v 1.177 2026/11/30 10:40:35 dtucker Exp $ */
 /*
  * Copyright 1995, 1996 by David Mazieres <dm@lcs.mit.edu>.
  *
@@ -697,8 +697,9 @@ do_host(char *host)
 
 	if (host == NULL)
 		return;
-	if (addr_pton_cidr(host, &addr, &masklen) != 0) {
-		/* Assume argument is a hostname */
+	if (strchr(host, ' ') != NULL || strchr(host, '\t') != NULL ||
+	    addr_pton_cidr(host, &addr, &masklen) != 0) {
+		/* Assume argument is a hostname, or "hostname namelist". */
 		do_one_host(host);
 	} else {
 		/* Argument is a CIDR range */
