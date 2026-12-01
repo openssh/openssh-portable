@@ -33,8 +33,8 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.\" $OpenBSD: sshd.8,v 1.333 2026/11/25 08:37:34 djm Exp $
-.Dd $Mdocdate: November 25 2026 $
+.\" $OpenBSD: sshd.8,v 1.334 2026/12/01 10:33:26 djm Exp $
+.Dd $Mdocdate: December 1 2026 $
 .Dt SSHD 8
 .Os
 .Sh NAME
@@ -812,6 +812,9 @@ authentication or as certification authorities, but instead will
 produce a warning from
 .Xr ssh 1
 when they are encountered.
+It is recommended that revoked keys are listed with a wildcard
+.Ql *
+hostname where practical.
 .Pp
 It is permissible (but not
 recommended) to have several lines or different host keys for the same
