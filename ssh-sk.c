@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-sk.c,v 1.41 2024/08/15 00:51:51 djm Exp $ */
+/* $OpenBSD: ssh-sk.c,v 1.42 2026/12/01 10:50:06 djm Exp $ */
 /*
  * Copyright (c) 2019 Google LLC
  *
@@ -21,6 +21,7 @@
 
 #ifdef ENABLE_SK
 
+#include <ctype.h>
 #include <dlfcn.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -786,6 +787,24 @@ sshsk_free_resident_keys(struct sshsk_resident_key **srks, size_t nsrks)
 	free(srks);
 }
 
+/*
+ * The application string of a resident key is supplied by the token, but
+ * is subsequently used as text: as the comment of the downloaded key (and
+ * so in its .pub file and in the agent), in filenames and in messages to
+ * the user. Refuse strings that contain control characters.
+ */
+static int
+resident_application_valid(const char *application)
+{
+	size_t i;
+
+	for (i = 0; application[i] != '\0'; i++) {
+		if (iscntrl((u_char)application[i]))
+			return 0;
+	}
+	return 1;
+}
+
 int
 sshsk_load_resident(const char *provider_path, const char *device,
     const char *pin, u_int flags, struct sshsk_resident_key ***srksp,
@@ -826,6 +845,11 @@ sshsk_load_resident(const char *provider_path, const char *device,
 		/* XXX need better filter here */
 		if (strncmp(rks[i]->application, "ssh:", 4) != 0)
 			continue;
+		if (!resident_application_valid(rks[i]->application)) {
+			error("Skipping resident key with control characters "
+			    "in application string");
+			continue;
+		}
 		switch (rks[i]->alg) {
 		case SSH_SK_ECDSA:
 		case SSH_SK_ED25519:
