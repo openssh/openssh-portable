@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.268 2026/11/29 09:46:47 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.269 2026/12/01 10:17:41 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -1013,6 +1013,18 @@ mm_answer_authserv(struct ssh *ssh, int sock, struct sshbuf *m)
 	if (strlen(authctxt->style) == 0) {
 		free(authctxt->style);
 		authctxt->style = NULL;
+	}
+
+	/*
+	 * The unprivileged child treats a request for any service other
+	 * than ssh-connection as coming from an invalid user (see
+	 * input_userauth_request()). Make the same decision here, so that
+	 * no authentication method can succeed for it.
+	 */
+	if (strcmp(authctxt->service, "ssh-connection") != 0) {
+		invalid_user = 1;
+		authctxt->valid = 0;
+		authctxt->pw = fakepw();
 	}
 
 	return (0);
