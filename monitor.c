@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.270 2026/12/01 10:19:48 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.271 2026/12/01 10:28:04 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -1044,23 +1044,12 @@ static int
 key_base_type_match(const char *method, const struct sshkey *key,
     const char *list)
 {
-	char *s, *l, *ol = xstrdup(list);
-	int found = 0;
-
-	l = ol;
-	for ((s = strsep(&l, ",")); s && *s != '\0'; (s = strsep(&l, ","))) {
-		if (sshkey_type_from_name(s) == key->type) {
-			found = 1;
-			break;
-		}
-	}
-	if (!found) {
+	if (!sshkey_match_keyname_to_sigalgs(sshkey_ssh_name(key), list)) {
 		error("%s key type %s is not in permitted list %s", method,
 		    sshkey_ssh_name(key), list);
+		return 0;
 	}
-
-	free(ol);
-	return found;
+	return 1;
 }
 
 /*
