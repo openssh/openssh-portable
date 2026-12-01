@@ -1,4 +1,4 @@
-/* $OpenBSD: sshd-auth.c,v 1.20 2026/09/16 00:29:44 djm Exp $ */
+/* $OpenBSD: sshd-auth.c,v 1.21 2026/12/01 10:10:05 djm Exp $ */
 /*
  * SSH2 implementation:
  * Privilege Separation:
@@ -596,7 +596,8 @@ main(int ac, char **av)
 		sock_in = sock_out = dup(STDIN_FILENO);
 	}
 
-	if (stdfd_devnull(1, 1, 0) == -1)
+	/* Logging goes via monitor, but leave stderr around if debugging */
+	if (stdfd_devnull(1, 1, !debug_flag) == -1)
 		error("stdfd_devnull failed");
 	debug("network sockets: %d, %d", sock_in, sock_out);
 
