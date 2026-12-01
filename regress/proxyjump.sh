@@ -1,4 +1,4 @@
-#	$OpenBSD: proxyjump.sh,v 1.2 2026/10/30 04:16:47 djm Exp $
+#	$OpenBSD: proxyjump.sh,v 1.3 2026/12/01 10:15:00 djm Exp $
 #	Placed in the Public Domain.
 
 tid="proxyjump"
@@ -84,10 +84,16 @@ for jspec in \
 	"host\`with\`backtick" \
 	"host\$with\$dollar" \
 	"host(with)brace" \
+	"host*with*star" \
+	"host?with?question" \
+	"host[with]bracket" \
 	"user;with;semicolon@host" \
 	"user'with'quote@host" \
 	"user\`with\`backtick@host" \
-	"user(with)brace@host" ; do
+	"user(with)brace@host" \
+	"user*with*star@host" \
+	"user?with?question@host" \
+	"user[with]bracket@host" ; do
 	${SSH} -GF /dev/null -J "$jspec" somehost >/dev/null 2>&1
 	if [ $? -ne 255 ]; then
 		fail "ssh -J \"$jspec\" was not rejected"
