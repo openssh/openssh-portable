@@ -1,4 +1,4 @@
-/* $OpenBSD: readconf.c,v 1.426 2026/11/29 09:45:35 djm Exp $ */
+/* $OpenBSD: readconf.c,v 1.427 2026/12/01 10:14:02 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -3503,7 +3503,7 @@ ssh_valid_hostname(const char *s)
 	if (*s == '-')
 		return 0;
 	for (i = 0; s[i] != 0; i++) {
-		if (strchr("'`\"$\\;&<>|(){},", s[i]) != NULL ||
+		if (strchr("'`\"$\\;&<>|(){},*?[]", s[i]) != NULL ||
 		    isspace((u_char)s[i]) || iscntrl((u_char)s[i]))
 			return 0;
 	}
@@ -3520,7 +3520,7 @@ ssh_valid_ruser(const char *s)
 	for (i = 0; s[i] != 0; i++) {
 		if (iscntrl((u_char)s[i]))
 			return 0;
-		if (strchr("'`\";&<>|(){}$\\", s[i]) != NULL)
+		if (strchr("'`\";&<>|(){}$\\*?[]", s[i]) != NULL)
 			return 0;
 		/* Disallow '-' after whitespace */
 		if (isspace((u_char)s[i]) && s[i + 1] == '-')
