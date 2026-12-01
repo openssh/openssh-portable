@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keysign.c,v 1.81 2026/06/14 03:59:34 djm Exp $ */
+/* $OpenBSD: ssh-keysign.c,v 1.82 2026/12/01 10:58:07 djm Exp $ */
 /*
  * Copyright (c) 2002 Markus Friedl.  All rights reserved.
  *
@@ -246,7 +246,16 @@ main(int argc, char **argv)
 		close(key_fd[i]);
 		if (r != 0)
 			debug_r(r, "parse key %d", i);
-		else if (key != NULL) {
+		else if (key != NULL && sshkey_is_sk(key)) {
+			/*
+			 * Signing with a FIDO key would send its private
+			 * part to ssh-sk-helper, which runs as the invoking
+			 * user and is chosen by their $SSH_SK_HELPER.
+			 */
+			debug("key %d: FIDO host keys are not supported", i);
+			sshkey_free(key);
+			key = NULL;
+		} else if (key != NULL) {
 			keys[i] = key;
 			found = 1;
 		}
