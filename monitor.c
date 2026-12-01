@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.269 2026/12/01 10:17:41 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.270 2026/12/01 10:19:48 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -394,6 +394,10 @@ monitor_child_preauth(struct ssh *ssh, struct monitor *pmonitor)
 	debug_f("user %s authenticated by privileged process", authctxt->user);
 	auth_attempted = 0;
 	ssh->authctxt = NULL;
+#ifdef GSSAPI
+	/* Clear GSSAPI state from process memory; it's no longer needed */
+	ssh_gssapi_delete_ctx(&gsscontext);
+#endif
 	ssh_packet_set_log_preamble(ssh, "user %s", authctxt->user);
 
 	mm_get_keystate(ssh, pmonitor);
