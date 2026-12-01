@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-client.c,v 1.193 2026/11/29 09:31:39 djm Exp $ */
+/* $OpenBSD: sftp-client.c,v 1.194 2026/12/01 10:43:50 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -1645,8 +1645,10 @@ sftp_download(struct sftp_conn *conn, const char *remote_path,
 	/* Do not preserve set[ug]id here, as we do not preserve ownership */
 	if (a->flags & SSH2_FILEXFER_ATTR_PERMISSIONS)
 		mode = a->perm & 0777;
-	else
+	else {
+		/* NB: The user's umask will apply to this */
 		mode = 0666;
+	}
 
 	if ((a->flags & SSH2_FILEXFER_ATTR_PERMISSIONS) &&
 	    (!S_ISREG(a->perm))) {
@@ -1877,11 +1879,18 @@ sftp_download(struct sftp_conn *conn, const char *remote_path,
 			status = SSH2_FX_FAILURE;
 		else
 			status = SSH2_FX_OK;
-		/* Override umask and utimes if asked */
+		/*
+		 * Override umask and utimes if asked, but only with
+		 * attributes that the server actually sent.
+		 */
+		if (preserve_flag &&
+		    (a->flags & SSH2_FILEXFER_ATTR_PERMISSIONS) == 0) {
+			debug("download remote \"%s\": server "
+			    "did not send permissions", remote_path);
 #ifdef HAVE_FCHMOD
-		if (preserve_flag && fchmod(local_fd, mode) == -1) {
+		} else if (preserve_flag && fchmod(local_fd, mode) == -1) {
 #else
-		if (preserve_flag && chmod(local_path, mode) == -1) {
+		} else if (preserve_flag && chmod(local_path, mode) == -1) {
 #endif /* HAVE_FCHMOD */
 			error("local chmod \"%s\": %s", local_path,
 			    strerror(errno));
