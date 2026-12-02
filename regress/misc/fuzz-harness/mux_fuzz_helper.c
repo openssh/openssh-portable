@@ -37,6 +37,7 @@ limitations under the License.
 
 /* Externs that mux.c declares. */
 int tty_flag = 0;
+int debug_flag = 0;
 Options options;
 char *host = NULL;
 struct sshbuf *command = NULL;
