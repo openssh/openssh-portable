@@ -910,11 +910,6 @@ mm_answer_pwnamallow(struct ssh *ssh, int sock, struct sshbuf *m)
 		goto out;
 	}
 
-#ifdef USE_PAM
-	if (options.use_pam)
-		start_pam(ssh);
-#endif
-
 	allowed = 1;
 	authctxt->pw = pwent;
 	authctxt->valid = 1;
@@ -954,6 +949,15 @@ mm_answer_pwnamallow(struct ssh *ssh, int sock, struct sshbuf *m)
 		    ssh_remote_port(ssh));
 		cleanup_exit(EXIT_CONFIG_REFUSED);
 	}
+
+#ifdef USE_PAM
+	/*
+	 * Start PAM for invalid users too, so that password and
+	 * keyboard-interactive authentication behave the same for them.
+	 */
+	if (options.use_pam)
+		start_pam(ssh);
+#endif
 
 	/* Send active options to unpriv */
 	mm_encode_server_options(m);
