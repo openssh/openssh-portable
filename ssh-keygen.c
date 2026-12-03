@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.512 2026/11/29 09:21:40 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.513 2026/12/03 08:40:32 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -67,7 +67,7 @@
 #include "ssh-pkcs11.h"
 #endif
 
-#define DEFAULT_KEY_TYPE_NAME "ed25519"
+#define DEFAULT_KEY_TYPE_NAME "ecdsa"
 
 /*
  * Default number of bits in the RSA and ECDSA keys.  These value can be
@@ -78,7 +78,7 @@
  * Management Part 1 rev 4 section 5.6.1.
  */
 #define DEFAULT_BITS		3072
-#define DEFAULT_BITS_ECDSA	256
+#define DEFAULT_BITS_ECDSA	384
 
 #define KEY_COMMENT_MAX		(NI_MAXHOST + 1024)
 
