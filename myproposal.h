@@ -1,4 +1,4 @@
-/* $OpenBSD: myproposal.h,v 1.84 2026/12/03 08:41:40 djm Exp $ */
+/* $OpenBSD: myproposal.h,v 1.85 2026/12/04 23:02:00 naddy Exp $ */
 
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
@@ -51,9 +51,9 @@
 	"webauthn-sk-ecdsa-sha2-nistp256-cert-v01@openssh.com," \
 	"rsa-sha2-512-cert-v01@openssh.com," \
 	"rsa-sha2-256-cert-v01@openssh.com," \
-	"ssh-ed25519," \
 	"ssh-mldsa44-ed25519," \
 	"ecdsa-sha2-nistp384," \
+	"ssh-ed25519," \
 	"ecdsa-sha2-nistp256," \
 	"ecdsa-sha2-nistp521," \
 	"sk-ssh-ed25519@openssh.com," \
