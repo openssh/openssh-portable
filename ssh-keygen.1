@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-keygen.1,v 1.247 2026/12/04 09:23:54 job Exp $
+.\"	$OpenBSD: ssh-keygen.1,v 1.248 2026/12/04 21:18:40 naddy Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -572,7 +572,6 @@ authenticator).
 Add or remove the requirement for signatures made using this key to first
 verify the user identity, e.g. by PIN or on-token biometrics.
 .El
-.Pp
 .It Fl Q
 Test whether keys have been revoked in a KRL.
 If the
@@ -1131,7 +1130,7 @@ and
 .Pp
 The options that are valid for FIDO keys are:
 .Bl -tag -width Ds
-.It Cm application
+.It Cm application Ns = Ns Ar origin
 Override the default FIDO application/origin string of
 .Dq ssh: .
 This may be useful when generating host or domain-specific resident keys.
@@ -1143,7 +1142,7 @@ FIDO authenticator during key generation.
 The challenge string may be used as part of an out-of-band
 protocol for key enrollment
 (a random challenge is used by default).
-.It Cm device
+.It Cm device Ns = Ns Ar path
 Explicitly specify a
 .Xr fido 4
 device to use, rather than letting the authenticator middleware select one.
@@ -1164,7 +1163,7 @@ Resident keys may be loaded off the authenticator using
 .Xr ssh-add 1 .
 Storing both parts of a key on a FIDO authenticator increases the likelihood
 of an attacker being able to use a stolen authenticator device.
-.It Cm user
+.It Cm user Ns = Ns Ar username
 A username to be associated with a resident key,
 overriding the empty default username.
 Specifying a username may be useful when generating multiple resident keys
@@ -1306,18 +1305,18 @@ listed in
 in particular, certificates signed using the legacy RSA-SHA1
 .Dq ssh-rsa
 algorithm are not accepted.
-.It Cm namespaces Ns = Ns "namespace-list"
+.It Cm namespaces Ns = Ns Ar namespace-list
 Specifies a pattern-list of namespaces that are accepted for this key.
 If this option is present, the signature namespace embedded in the
 signature object and presented on the verification command-line must
 match the specified list before the key will be considered acceptable.
-.It Cm valid-after Ns = Ns "timestamp"
+.It Cm valid-after Ns = Ns Ar timestamp
 Indicates that the key is valid for use at or after the specified timestamp,
 which may be a date or time in the YYYYMMDD[Z] or YYYYMMDDHHMM[SS][Z] formats.
 Dates and times will be interpreted in the current system time zone unless
 suffixed with a Z character, which causes them to be interpreted in the UTC
 time zone.
-.It Cm valid-before Ns = Ns "timestamp"
+.It Cm valid-before Ns = Ns Ar timestamp
 Indicates that the key is valid for use at or before the specified timestamp.
 .El
 .Pp
@@ -1353,7 +1352,8 @@ the built-in USB HID support.
 .It Pa ~/.ssh/id_mldsa44_ed25519
 .It Pa ~/.ssh/id_rsa
 Contains the ECDSA, authenticator-hosted ECDSA, Ed25519,
-authenticator-hosted Ed25519 or RSA authentication identity of the user.
+authenticator-hosted Ed25519, MLDSA44-ED25519,
+or RSA authentication identity of the user.
 This file should not be readable by anyone but the user.
 It is possible to
 specify a passphrase when generating the key; that passphrase will be
@@ -1371,7 +1371,8 @@ will read this file when a login attempt is made.
 .It Pa ~/.ssh/id_mldsa44_ed25519.pub
 .It Pa ~/.ssh/id_rsa.pub
 Contains the ECDSA, authenticator-hosted ECDSA, Ed25519,
-authenticator-hosted Ed25519 or RSA public key for authentication.
+authenticator-hosted Ed25519, MLDSA44-ED25519,
+or RSA public key for authentication.
 The contents of this file should be added to
 .Pa ~/.ssh/authorized_keys
 on all machines
