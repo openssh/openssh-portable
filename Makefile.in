@@ -169,7 +169,12 @@ SKHELPER_OBJS=	ssh-sk-helper.o ssh-sk.o sk-usbhid.o ssherr-nolibcrypto.o
 
 SSHKEYSCAN_OBJS=ssh-keyscan.o $(P11OBJS) $(SKOBJS)
 
-SFTPSERVER_OBJS=sftp-common.o sftp-server.o sftp-server-main.o ssherr-nolibcrypto.o
+SFTPSERVER_OBJS=sftp-common.o sftp-server.o sftp-server-main.o ssherr-nolibcrypto.o \
+	$(NOLIBCRYPTO_DIGEST_OBJS)
+
+# digests built without libcrypto, in order to keep it out of sftp-server
+NOLIBCRYPTO_DIGEST_OBJS=digest-nolibcrypto.o md5-nolibcrypto.o \
+	sha1-nolibcrypto.o
 
 SFTP_OBJS=	sftp.o sftp-usergroup.o progressmeter.o $(SFTP_CLIENT_OBJS)
 
@@ -207,6 +212,7 @@ all: $(CONFIGFILES) $(MANPAGES) $(TARGETS)
 $(LIBSSH_OBJS): Makefile.in config.h
 $(SSHOBJS): Makefile.in config.h
 $(SSHDOBJS): Makefile.in config.h
+$(NOLIBCRYPTO_DIGEST_OBJS): Makefile.in config.h
 
 .c.o:
 	$(CC) $(CFLAGS) $(CPPFLAGS) -c $< -o $@
@@ -257,7 +263,14 @@ ssh-keyscan$(EXEEXT): $(LIBCOMPAT) libssh.a $(SSHKEYSCAN_OBJS)
 	$(LD) -o $@ $(SSHKEYSCAN_OBJS) $(LDFLAGS) -lssh -lopenbsd-compat -lssh $(LIBS) $(CHANNELLIBS)
 
 sftp-server$(EXEEXT): $(LIBCOMPAT) libssh.a $(SFTPSERVER_OBJS)
-	$(LD) -o $@ $(SFTPSERVER_OBJS) $(LDFLAGS) -lssh -lopenbsd-compat -lssh $(LIBS) $(CHANNELLIBS)
+	$(LD) -o $@ $(SFTPSERVER_OBJS) $(LDFLAGS) -lssh -lopenbsd-compat -lssh $(LIBS)
+
+digest-nolibcrypto.o: $(srcdir)/digest-libc.c
+	$(CC) $(CFLAGS) $(CPPFLAGS) -DSSH_NO_LIBCRYPTO -c $(srcdir)/digest-libc.c -o $@
+md5-nolibcrypto.o: $(srcdir)/openbsd-compat/md5.c
+	$(CC) $(CFLAGS) $(CPPFLAGS) -DSSH_NO_LIBCRYPTO -c $(srcdir)/openbsd-compat/md5.c -o $@
+sha1-nolibcrypto.o: $(srcdir)/openbsd-compat/sha1.c
+	$(CC) $(CFLAGS) $(CPPFLAGS) -DSSH_NO_LIBCRYPTO -c $(srcdir)/openbsd-compat/sha1.c -o $@
 
 sftp$(EXEEXT): $(LIBCOMPAT) libssh.a $(SFTP_OBJS)
 	$(LD) -o $@ $(SFTP_OBJS) $(LDFLAGS) -lssh -lopenbsd-compat $(LIBS) $(LIBEDIT)
