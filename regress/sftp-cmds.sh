@@ -279,6 +279,21 @@ test -d ${COPY}.dd || fail "missing directory after lmkdir"
 verbose "$tid: lchdir"
 echo "lchdir ${COPY}.dd" | sftpserver || fail "lchdir failed"
 
+forest
+# Hashes of ${COPY}.dd/a/A from forest(), which contains "A\n"
+A_SHA256=06f961b802bc46ee168555f066d28f4f0e9afdf3f88174c1ee6f9de004fc30a0
+A_SHA512=7a296fab5364b34ce3e0476d55bf291bd41aa085e5ecf2a96883e593aa1836fed22f7242af48d54af18f55c8d1def13ec9314c926666a0ba63f7663500090565
+
+verbose "$tid: cksum"
+echo "cksum ${COPY}.dd/a/A" | sftpserver_with_stdout | \
+	grep -Fx "SHA512 (${COPY}.dd/a/A) = ${A_SHA512}" >/dev/null || \
+	fail "cksum failed"
+
+verbose "$tid: cksum -a"
+echo "cksum -a sha256 ${COPY}.dd/a/A" | sftpserver_with_stdout | \
+	grep -Fx "SHA256 (${COPY}.dd/a/A) = ${A_SHA256}" >/dev/null || \
+	fail "cksum -a failed"
+
 rm -rf ${COPY} ${COPY}.1 ${COPY}.2 ${COPY}.dd ${COPY}.dd2
 rm -rf ${QUOTECOPY} "$SPACECOPY" "$GLOBMETACOPY"
 
