@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-sk.c,v 1.42 2026/12/01 10:50:06 djm Exp $ */
+/* $OpenBSD: ssh-sk.c,v 1.43 2026/12/05 23:46:51 djm Exp $ */
 /*
  * Copyright (c) 2019 Google LLC
  *
@@ -194,22 +194,36 @@ sshsk_free_sign_response(struct sk_sign_response *r)
 #ifdef WITH_OPENSSL
 /* Assemble key from response */
 static int
-sshsk_ecdsa_assemble(struct sk_enroll_response *resp, struct sshkey **keyp)
+sshsk_ecdsa_assemble(int alg, struct sk_enroll_response *resp,
+    struct sshkey **keyp)
 {
 	struct sshkey *key = NULL;
 	struct sshbuf *b = NULL;
 	EC_KEY *ecdsa = NULL;
 	EC_POINT *q = NULL;
 	const EC_GROUP *g = NULL;
-	int r;
+	int r, type, nid;
 
 	*keyp = NULL;
-	if ((key = sshkey_new(KEY_ECDSA_SK)) == NULL) {
+	switch (alg) {
+	case SSH_SK_ECDSA:
+		type = KEY_ECDSA_SK;
+		nid = NID_X9_62_prime256v1;
+		break;
+	case SSH_SK_ECDSA_P384:
+		type = KEY_ECDSA_P384_SK;
+		nid = NID_secp384r1;
+		break;
+	default:
+		error_f("unsupported algorithm %d", alg);
+		return SSH_ERR_INVALID_ARGUMENT;
+	}
+	if ((key = sshkey_new(type)) == NULL) {
 		error_f("sshkey_new failed");
 		r = SSH_ERR_ALLOC_FAIL;
 		goto out;
 	}
-	key->ecdsa_nid = NID_X9_62_prime256v1;
+	key->ecdsa_nid = nid;
 	if ((ecdsa = EC_KEY_new_by_curve_name(key->ecdsa_nid)) == NULL ||
 	    (g = EC_KEY_get0_group(ecdsa)) == NULL ||
 	    (q = EC_POINT_new(g)) == NULL ||
@@ -312,7 +326,8 @@ sshsk_key_from_response(int alg, const char *application, uint8_t flags,
 	switch (alg) {
 #ifdef WITH_OPENSSL
 	case SSH_SK_ECDSA:
-		if ((r = sshsk_ecdsa_assemble(resp, &key)) != 0)
+	case SSH_SK_ECDSA_P384:
+		if ((r = sshsk_ecdsa_assemble(alg, resp, &key)) != 0)
 			goto out;
 		break;
 #endif /* WITH_OPENSSL */
@@ -498,6 +513,9 @@ sshsk_enroll(int type, const char *provider_path, const char *device,
 	case KEY_ECDSA_SK:
 		alg = SSH_SK_ECDSA;
 		break;
+	case KEY_ECDSA_P384_SK:
+		alg = SSH_SK_ECDSA_P384;
+		break;
 #endif /* WITH_OPENSSL */
 	case KEY_ED25519_SK:
 		alg = SSH_SK_ED25519;
@@ -664,6 +682,9 @@ sshsk_sign(const char *provider_path, struct sshkey *key,
 	case KEY_ECDSA_SK:
 		alg = SSH_SK_ECDSA;
 		break;
+	case KEY_ECDSA_P384_SK:
+		alg = SSH_SK_ECDSA_P384;
+		break;
 #endif /* WITH_OPENSSL */
 	case KEY_ED25519_SK:
 		alg = SSH_SK_ED25519;
@@ -706,6 +727,7 @@ sshsk_sign(const char *provider_path, struct sshkey *key,
 	switch (type) {
 #ifdef WITH_OPENSSL
 	case KEY_ECDSA_SK:
+	case KEY_ECDSA_P384_SK:
 		if ((r = sshsk_ecdsa_sig(resp, sig)) != 0)
 			goto out;
 		break;
@@ -851,7 +873,10 @@ sshsk_load_resident(const char *provider_path, const char *device,
 			continue;
 		}
 		switch (rks[i]->alg) {
+#ifdef WITH_OPENSSL
 		case SSH_SK_ECDSA:
+		case SSH_SK_ECDSA_P384:
+#endif
 		case SSH_SK_ED25519:
 			break;
 		default:

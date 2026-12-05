@@ -53,25 +53,29 @@ OpenSSH integrates U2F as new key and corresponding certificate types:
 
 	sk-ecdsa-sha2-nistp256@openssh.com
 	sk-ecdsa-sha2-nistp256-cert-v01@openssh.com
+	sk-ecdsa-sha2-nistp384@openssh.com
+	sk-ecdsa-sha2-nistp384-cert-v01@openssh.com
 	sk-ssh-ed25519@openssh.com
 	sk-ssh-ed25519-cert-v01@openssh.com
 
-While each uses ecdsa-sha256-nistp256 as the underlying signature primitive,
-keys require extra information in the public and private keys, and in
-the signature object itself. As such they cannot be made compatible with
-the existing ecdsa-sha2-nistp* key types.
+While each uses ECDSA (over NIST-P256 or NIST-P384) or Ed25519 as the
+underlying signature primitive, keys require extra information in the
+public and private keys, and in the signature object itself. As such they
+cannot be made compatible with the existing ecdsa-sha2-nistp* or ssh-ed25519
+key types.
 
-The format of a sk-ecdsa-sha2-nistp256@openssh.com public key is:
+The format of a sk-ecdsa-sha2-nistp256@openssh.com or
+sk-ecdsa-sha2-nistp384@openssh.com public key is:
 
-	string		"sk-ecdsa-sha2-nistp256@openssh.com"
-	string		curve name
+	string		key type (e.g. "sk-ecdsa-sha2-nistp256@openssh.com")
+	string		curve name ("nistp256" or "nistp384")
 	ec_point	Q
 	string		application (user-specified, but typically "ssh:")
 
 The corresponding private key contains:
 
-	string		"sk-ecdsa-sha2-nistp256@openssh.com"
-	string		curve name
+	string		key type (e.g. "sk-ecdsa-sha2-nistp256@openssh.com")
+	string		curve name ("nistp256" or "nistp384")
 	ec_point	Q
 	string		application (user-specified, but typically "ssh:")
 	uint8		flags
@@ -96,9 +100,9 @@ With a private half consisting of:
 The certificate form for SSH U2F keys appends the usual certificate
 information to the public key:
 
-	string		"sk-ecdsa-sha2-nistp256-cert-v01@openssh.com"
+	string		cert type (e.g. "sk-ecdsa-sha2-nistp256-cert-v01@openssh.com")
 	string		nonce
-	string		curve name
+	string		curve name ("nistp256" or "nistp384")
 	ec_point	Q
 	string		application
 	uint64		serial
@@ -201,7 +205,8 @@ format data in the pre-authentication attack surface. Therefore, the
 signature format used on the wire in SSH2_USERAUTH_REQUEST packets will
 be reformatted to better match the existing signature encoding:
 
-	string		"sk-ecdsa-sha2-nistp256@openssh.com"
+	string		key type (e.g. "sk-ecdsa-sha2-nistp256@openssh.com" or
+			"sk-ecdsa-sha2-nistp384@openssh.com")
 	string		ecdsa_signature
 	byte		flags
 	uint32		counter
@@ -211,6 +216,11 @@ encoding:
 
 	mpint		r
 	mpint		s
+
+For sk-ecdsa-sha2-nistp384@openssh.com keys, the application and message
+digests in the signed blob remain SHA-256 (32 bytes each, as specified by
+FIDO2/CTAP2), while the outer ECDSA signature over that blob is computed
+using SHA-384 over NIST-P384.
 
 For Ed25519 keys the signature is encoded as:
 
@@ -306,4 +316,4 @@ In OpenSSH, the middleware will be invoked by using a similar mechanism to
 ssh-pkcs11-helper to provide address-space containment of the
 middleware from ssh-agent.
 
-$OpenBSD: PROTOCOL.u2f,v 1.26 2020/09/09 03:08:01 djm Exp $
+$OpenBSD: PROTOCOL.u2f,v 1.27 2026/12/05 23:46:51 djm Exp $

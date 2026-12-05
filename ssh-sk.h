@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-sk.h,v 1.11 2021/10/28 02:54:18 djm Exp $ */
+/* $OpenBSD: ssh-sk.h,v 1.12 2026/12/05 23:46:51 djm Exp $ */
 /*
  * Copyright (c) 2019 Google LLC
  *
@@ -53,8 +53,8 @@ int sshsk_enroll(int type, const char *provider_path, const char *device,
     struct sshkey **keyp, struct sshbuf *attest);
 
 /*
- * Calculate an ECDSA_SK or ED25519_SK signature using the specified key
- * and provider middleware.
+ * Calculate an ECDSA_SK, ECDSA_P384_SK or ED25519_SK signature using the
+ * specified key and provider middleware.
  *
  * Returns 0 on success or a ssherr.h error code on failure.
  */

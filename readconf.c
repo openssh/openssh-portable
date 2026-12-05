@@ -1,4 +1,4 @@
-/* $OpenBSD: readconf.c,v 1.428 2026/12/05 00:42:45 djm Exp $ */
+/* $OpenBSD: readconf.c,v 1.429 2026/12/05 23:46:51 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -2986,6 +2986,8 @@ fill_default_options(Options * options)
 	if (options->num_identity_files == 0) {
 		add_identity_file(options, "~/", _PATH_SSH_CLIENT_ID_RSA, 0);
 		add_identity_file(options, "~/", _PATH_SSH_CLIENT_ID_ECDSA, 0);
+		add_identity_file(options, "~/",
+		    _PATH_SSH_CLIENT_ID_ECDSA384_SK, 0);
 		add_identity_file(options, "~/",
 		    _PATH_SSH_CLIENT_ID_ECDSA_SK, 0);
 		add_identity_file(options, "~/",

@@ -33,7 +33,7 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.\" $OpenBSD: ssh.1,v 1.459 2026/12/05 12:32:34 job Exp $
+.\" $OpenBSD: ssh.1,v 1.460 2026/12/05 23:46:51 djm Exp $
 .Dd $Mdocdate: December 5 2026 $
 .Dt SSH 1
 .Os
@@ -303,6 +303,7 @@ when the private key file is not present locally.
 The default is
 .Pa ~/.ssh/id_rsa ,
 .Pa ~/.ssh/id_ecdsa ,
+.Pa ~/.ssh/id_ecdsa384_sk ,
 .Pa ~/.ssh/id_ecdsa_sk ,
 .Pa ~/.ssh/id_ed25519 ,
 .Pa ~/.ssh/id_ed25519_sk
@@ -892,6 +893,8 @@ file name suffix:
 .Sy algorithm
 .It Pa ~/.ssh/id_ecdsa
 ECDSA
+.It Pa ~/.ssh/id_ecdsa384_sk
+authenticator-hosted ECDSA (NIST-P384)
 .It Pa ~/.ssh/id_ecdsa_sk
 authenticator-hosted ECDSA
 .It Pa ~/.ssh/id_ed25519
@@ -1497,6 +1500,7 @@ Contains additional definitions for environment variables; see
 above.
 .Pp
 .It Pa ~/.ssh/id_ecdsa
+.It Pa ~/.ssh/id_ecdsa384_sk
 .It Pa ~/.ssh/id_ecdsa_sk
 .It Pa ~/.ssh/id_ed25519
 .It Pa ~/.ssh/id_ed25519_sk
@@ -1513,6 +1517,7 @@ generating the key which will be used to encrypt the
 sensitive part of this file using AES-128.
 .Pp
 .It Pa ~/.ssh/id_ecdsa.pub
+.It Pa ~/.ssh/id_ecdsa384_sk.pub
 .It Pa ~/.ssh/id_ecdsa_sk.pub
 .It Pa ~/.ssh/id_ed25519.pub
 .It Pa ~/.ssh/id_ed25519_sk.pub

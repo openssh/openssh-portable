@@ -1,4 +1,4 @@
-/* $OpenBSD: sshkey.c,v 1.169 2026/12/05 00:42:45 djm Exp $ */
+/* $OpenBSD: sshkey.c,v 1.170 2026/12/05 23:46:51 djm Exp $ */
 /*
  * Copyright (c) 2000, 2001 Markus Friedl.  All rights reserved.
  * Copyright (c) 2008 Alexander von Gernler.  All rights reserved.
@@ -104,6 +104,8 @@ extern const struct sshkey_impl sshkey_mldsa87_p384_cert_impl;
 # ifdef ENABLE_SK
 extern const struct sshkey_impl sshkey_ecdsa_sk_impl;
 extern const struct sshkey_impl sshkey_ecdsa_sk_cert_impl;
+extern const struct sshkey_impl sshkey_ecdsa_p384_sk_impl;
+extern const struct sshkey_impl sshkey_ecdsa_p384_sk_cert_impl;
 extern const struct sshkey_impl sshkey_ecdsa_sk_webauthn_impl;
 extern const struct sshkey_impl sshkey_ecdsa_sk_webauthn_cert_impl;
 # endif /* ENABLE_SK */
@@ -146,6 +148,8 @@ const struct sshkey_impl * const keyimpls[] = {
 # ifdef ENABLE_SK
 	&sshkey_ecdsa_sk_impl,
 	&sshkey_ecdsa_sk_cert_impl,
+	&sshkey_ecdsa_p384_sk_impl,
+	&sshkey_ecdsa_p384_sk_cert_impl,
 	&sshkey_ecdsa_sk_webauthn_impl,
 	&sshkey_ecdsa_sk_webauthn_cert_impl,
 # endif /* ENABLE_SK */
@@ -273,6 +277,8 @@ key_type_is_ecdsa_variant(int type)
 	case KEY_ECDSA_CERT:
 	case KEY_ECDSA_SK:
 	case KEY_ECDSA_SK_CERT:
+	case KEY_ECDSA_P384_SK:
+	case KEY_ECDSA_P384_SK_CERT:
 		return 1;
 	}
 	return 0;
@@ -429,6 +435,7 @@ sshkey_is_sk(const struct sshkey *k)
 		return 0;
 	switch (sshkey_type_plain(k->type)) {
 	case KEY_ECDSA_SK:
+	case KEY_ECDSA_P384_SK:
 	case KEY_ED25519_SK:
 		return 1;
 	default:
@@ -447,6 +454,8 @@ sshkey_type_plain(int type)
 		return KEY_ECDSA;
 	case KEY_ECDSA_SK_CERT:
 		return KEY_ECDSA_SK;
+	case KEY_ECDSA_P384_SK_CERT:
+		return KEY_ECDSA_P384_SK;
 	case KEY_ED25519_CERT:
 		return KEY_ED25519;
 	case KEY_MLDSA44_ED25519_CERT:
@@ -471,6 +480,8 @@ sshkey_type_certified(int type)
 		return KEY_ECDSA_CERT;
 	case KEY_ECDSA_SK:
 		return KEY_ECDSA_SK_CERT;
+	case KEY_ECDSA_P384_SK:
+		return KEY_ECDSA_P384_SK_CERT;
 	case KEY_ED25519:
 		return KEY_ED25519_CERT;
 	case KEY_MLDSA44_ED25519:
@@ -3448,6 +3459,7 @@ sshkey_private_to_fileblob(struct sshkey *key, struct sshbuf *blob,
 	case KEY_ED25519_SK:
 #ifdef WITH_OPENSSL
 	case KEY_ECDSA_SK:
+	case KEY_ECDSA_P384_SK:
 #endif /* WITH_OPENSSL */
 	case KEY_MLDSA44_ED25519:
 	case KEY_MLDSA87_P384:

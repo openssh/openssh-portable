@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-keygen.1,v 1.253 2026/12/05 12:32:34 job Exp $
+.\"	$OpenBSD: ssh-keygen.1,v 1.254 2026/12/05 23:46:51 djm Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -51,7 +51,7 @@
 .Op Fl m Ar format
 .Op Fl N Ar new_passphrase
 .Op Fl O Ar option
-.Op Fl t Cm ecdsa | ecdsa-sk | ed25519 | ed25519-sk | mldsa44-ed25519 | mldsa87-p384 | rsa
+.Op Fl t Cm ecdsa | ecdsa-sk | ecdsa384-sk | ed25519 | ed25519-sk | mldsa44-ed25519 | mldsa87-p384 | rsa
 .Op Fl w Ar provider
 .Op Fl Z Ar cipher
 .Nm ssh-keygen
@@ -206,6 +206,7 @@ Normally each user wishing to use SSH
 with public key authentication runs this once to create the authentication
 key in
 .Pa ~/.ssh/id_ecdsa ,
+.Pa ~/.ssh/id_ecdsa384_sk ,
 .Pa ~/.ssh/id_ecdsa_sk ,
 .Pa ~/.ssh/id_ed25519 ,
 .Pa ~/.ssh/id_ed25519_sk ,
@@ -303,7 +304,7 @@ flag determines the key length by selecting from one of three elliptic
 curve sizes: 256, 384 or 521 bits.
 Attempting to use bit lengths other than these three values for ECDSA keys
 will fail.
-ECDSA-SK, Ed25519 and Ed25519-SK keys have a fixed length and the
+ECDSA-SK, ECDSA384-SK, Ed25519 and Ed25519-SK keys have a fixed length and the
 .Fl b
 flag will be ignored.
 .It Fl C Ar comment
@@ -608,12 +609,13 @@ by key ID or serial number.
 See the
 .Sx KEY REVOCATION LISTS
 section for details.
-.It Fl t Cm ecdsa | ecdsa-sk | ed25519 | ed25519-sk | mldsa44-ed25519 | mldsa87-p384 | rsa
+.It Fl t Cm ecdsa | ecdsa-sk | ecdsa384-sk | ed25519 | ed25519-sk | mldsa44-ed25519 | mldsa87-p384 | rsa
 Specifies the type of key to create.
 The possible values are
 .Dq ecdsa
 (the default),
 .Dq ecdsa-sk ,
+.Dq ecdsa384-sk ,
 .Dq ed25519 ,
 .Dq ed25519-sk ,
 .Dq mldsa44-ed25519 ,
@@ -1074,7 +1076,8 @@ Allows X11 forwarding.
 Do not require signatures made using this key include demonstration
 of user presence (e.g. by having the user touch the authenticator).
 This option only makes sense for the FIDO authenticator algorithms
-.Cm ecdsa-sk
+.Cm ecdsa-sk ,
+.Cm ecdsa384-sk
 and
 .Cm ed25519-sk .
 .Pp
@@ -1089,7 +1092,8 @@ format.
 Require signatures made using this key indicate that the user was first
 verified, e.g. by PIN or on-token biometrics.
 This option only makes sense for the FIDO authenticator algorithms
-.Cm ecdsa-sk
+.Cm ecdsa-sk ,
+.Cm ecdsa384-sk
 and
 .Cm ed25519-sk .
 .El
@@ -1126,7 +1130,8 @@ authenticator hardware.
 These are combined by the hardware at authentication time to derive
 the real key that is used to sign authentication challenges.
 Supported key types are
-.Cm ecdsa-sk
+.Cm ecdsa-sk ,
+.Cm ecdsa384-sk
 and
 .Cm ed25519-sk .
 .Pp
@@ -1348,6 +1353,7 @@ the built-in USB HID support.
 .Sh FILES
 .Bl -tag -width Ds -compact
 .It Pa ~/.ssh/id_ecdsa
+.It Pa ~/.ssh/id_ecdsa384_sk
 .It Pa ~/.ssh/id_ecdsa_sk
 .It Pa ~/.ssh/id_ed25519
 .It Pa ~/.ssh/id_ed25519_sk
@@ -1368,6 +1374,7 @@ but it is offered as the default file for the private key.
 will read this file when a login attempt is made.
 .Pp
 .It Pa ~/.ssh/id_ecdsa.pub
+.It Pa ~/.ssh/id_ecdsa384_sk.pub
 .It Pa ~/.ssh/id_ecdsa_sk.pub
 .It Pa ~/.ssh/id_ed25519.pub
 .It Pa ~/.ssh/id_ed25519_sk.pub

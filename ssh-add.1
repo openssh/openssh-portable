@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-add.1,v 1.92 2026/12/05 12:32:34 job Exp $
+.\"	$OpenBSD: ssh-add.1,v 1.93 2026/12/05 23:46:51 djm Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -68,6 +68,7 @@ adds private key identities to the authentication agent,
 When run without arguments, it adds the files
 .Pa ~/.ssh/id_rsa ,
 .Pa ~/.ssh/id_ecdsa ,
+.Pa ~/.ssh/id_ecdsa384_sk ,
 .Pa ~/.ssh/id_ecdsa_sk ,
 .Pa ~/.ssh/id_ed25519 ,
 .Pa ~/.ssh/id_ed25519_sk
@@ -332,6 +333,7 @@ the built-in USB HID support.
 .Sh FILES
 .Bl -tag -width Ds -compact
 .It Pa ~/.ssh/id_ecdsa
+.It Pa ~/.ssh/id_ecdsa384_sk
 .It Pa ~/.ssh/id_ecdsa_sk
 .It Pa ~/.ssh/id_ed25519
 .It Pa ~/.ssh/id_ed25519_sk
