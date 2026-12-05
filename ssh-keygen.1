@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-keygen.1,v 1.252 2026/12/05 09:10:08 job Exp $
+.\"	$OpenBSD: ssh-keygen.1,v 1.253 2026/12/05 12:32:34 job Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -272,8 +272,8 @@ should be placed to be activated.
 The options are as follows:
 .Bl -tag -width Ds
 .It Fl A
-Generate host keys of all default key types (rsa, ecdsa, mldsa44-ed25519, mldsa87_p384 and
-ed25519) if they do not already exist.
+Generate host keys of all default key types (rsa, ecdsa, mldsa44-ed25519,
+mldsa87_p384 and ed25519) if they do not already exist.
 The host keys are generated with the default key file path,
 an empty passphrase, default bits for the key type, and default comment.
 If
@@ -1401,8 +1401,7 @@ The file format is described in
 .Re
 .Sh AUTHORS
 .An -nosplit
-OpenSSH is a derivative of the original and free
-ssh 1.2.12 release by
+OpenSSH is a derivative of the original and free ssh 1.2.12 release by
 .An Tatu Ylonen .
 .An Aaron Campbell ,
 .An Bob Beck ,
