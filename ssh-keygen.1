@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-keygen.1,v 1.249 2026/12/05 00:54:49 djm Exp $
+.\"	$OpenBSD: ssh-keygen.1,v 1.250 2026/12/05 01:17:37 djm Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -51,7 +51,7 @@
 .Op Fl m Ar format
 .Op Fl N Ar new_passphrase
 .Op Fl O Ar option
-.Op Fl t Cm ecdsa | ecdsa-sk | ed25519 | ed25519-sk | mldsa44-ed25519 | rsa
+.Op Fl t Cm ecdsa | ecdsa-sk | ed25519 | ed25519-sk | mldsa44-ed25519 | mldsa87-p384 | rsa
 .Op Fl w Ar provider
 .Op Fl Z Ar cipher
 .Nm ssh-keygen
@@ -210,6 +210,7 @@ key in
 .Pa ~/.ssh/id_ed25519 ,
 .Pa ~/.ssh/id_ed25519_sk ,
 .Pa ~/.ssh/id_mldsa44_ed25519
+.Pa ~/.ssh/id_mldsa87_p384
 or
 .Pa ~/.ssh/id_rsa .
 Additionally, the system administrator may use this to generate host keys,
@@ -271,7 +272,7 @@ should be placed to be activated.
 The options are as follows:
 .Bl -tag -width Ds
 .It Fl A
-Generate host keys of all default key types (rsa, ecdsa, mldsa44-ed25519 and
+Generate host keys of all default key types (rsa, ecdsa, mldsa44-ed25519, mldsa87_p384 and
 ed25519) if they do not already exist.
 The host keys are generated with the default key file path,
 an empty passphrase, default bits for the key type, and default comment.
@@ -607,7 +608,7 @@ by key ID or serial number.
 See the
 .Sx KEY REVOCATION LISTS
 section for details.
-.It Fl t Cm ecdsa | ecdsa-sk | ed25519 | ed25519-sk | mldsa44-ed25519 | rsa
+.It Fl t Cm ecdsa | ecdsa-sk | ed25519 | ed25519-sk | mldsa44-ed25519 | mldsa87-p384 | rsa
 Specifies the type of key to create.
 The possible values are
 .Dq ecdsa
@@ -1351,6 +1352,7 @@ the built-in USB HID support.
 .It Pa ~/.ssh/id_ed25519
 .It Pa ~/.ssh/id_ed25519_sk
 .It Pa ~/.ssh/id_mldsa44_ed25519
+.It Pa ~/.ssh/id_mldsa87_p384
 .It Pa ~/.ssh/id_rsa
 Contains the ECDSA, authenticator-hosted ECDSA, Ed25519,
 authenticator-hosted Ed25519, MLDSA44-ED25519,
@@ -1370,6 +1372,7 @@ will read this file when a login attempt is made.
 .It Pa ~/.ssh/id_ed25519.pub
 .It Pa ~/.ssh/id_ed25519_sk.pub
 .It Pa ~/.ssh/id_mldsa44_ed25519.pub
+.It Pa ~/.ssh/id_mldsa87_p384.pub
 .It Pa ~/.ssh/id_rsa.pub
 Contains the ECDSA, authenticator-hosted ECDSA, Ed25519,
 authenticator-hosted Ed25519, MLDSA44-ED25519,
