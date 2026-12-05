@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-mldsa-ecdsa.c,v 1.1 2026/12/05 01:37:35 djm Exp $ */
+/* $OpenBSD: ssh-mldsa-ecdsa.c,v 1.2 2026/12/05 12:43:57 naddy Exp $ */
 /*
  * Copyright (c) 2026 Damien Miller <djm@mindrot.org>
  *
@@ -557,4 +557,5 @@ const struct sshkey_impl sshkey_mldsa87_p384_cert_impl = {
 	/* .keybits = */	640, /* size of the private key */
 	/* .funcs = */		&sshkey_mldsa87_p384_funcs,
 };
+
 #endif /* WITH_OPENSSL */
