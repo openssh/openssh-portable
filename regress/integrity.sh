@@ -1,4 +1,4 @@
-#	$OpenBSD: integrity.sh,v 1.26 2026/12/05 06:27:06 djm Exp $
+#	$OpenBSD: integrity.sh,v 1.27 2026/12/05 23:47:47 djm Exp $
 #	Placed in the Public Domain.
 
 tid="integrity"
@@ -6,7 +6,7 @@ cp $OBJ/sshd_proxy $OBJ/sshd_proxy_bak
 
 # start after kex and corrupt at different offsets
 tries=10
-startoffset=6100
+startoffset=6200
 macs=`${SSH} -Q mac`
 # The following are not MACs, but ciphers with integrated integrity. They are
 # handled specially below.

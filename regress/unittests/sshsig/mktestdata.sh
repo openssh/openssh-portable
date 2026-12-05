@@ -1,5 +1,5 @@
 #!/bin/sh
-# $OpenBSD: mktestdata.sh,v 1.4 2026/12/05 06:27:06 djm Exp $
+# $OpenBSD: mktestdata.sh,v 1.5 2026/12/05 23:47:47 djm Exp $
 
 NAMESPACE=unittest
 
@@ -18,6 +18,7 @@ fi
 
 rm -f signed-data namespace
 rm -f rsa ecdsa ed25519 ecdsa_sk ed25519_sk mldsa44-ed25519 mldsa87-p384
+rm -f ecdsa384_sk ecdsa384_sk.sig
 rm -f rsa.sig ecdsa.sig ed25519.sig ecdsa_sk.sig ed25519_sk.sig
 rm -f mldsa44-ed25519.sig mldsa87-p384.sig
 
@@ -33,6 +34,8 @@ ssh-keygen -t mldsa87-p384 -C "MLDSA87-P384 test key" \
     -N "" -f mldsa87-p384
 ssh-keygen -w "$SK_DUMMY" -t ecdsa-sk -C "ECDSA-SK test key" \
     -N "" -f ecdsa_sk
+ssh-keygen -w "$SK_DUMMY" -t ecdsa384-sk -C "ECDSA384-SK test key" \
+    -N "" -f ecdsa384_sk
 ssh-keygen -w "$SK_DUMMY" -t ed25519-sk -C "ED25519-SK test key" \
     -N "" -f ed25519_sk
 
@@ -45,5 +48,7 @@ ssh-keygen -Y sign -f mldsa87-p384 -n $NAMESPACE - \
 	< signed-data > mldsa87-p384.sig
 ssh-keygen -w "$SK_DUMMY" \
 	-Y sign -f ecdsa_sk -n $NAMESPACE - < signed-data > ecdsa_sk.sig
+ssh-keygen -w "$SK_DUMMY" \
+	-Y sign -f ecdsa384_sk -n $NAMESPACE - < signed-data > ecdsa384_sk.sig
 ssh-keygen -w "$SK_DUMMY" \
 	-Y sign -f ed25519_sk -n $NAMESPACE - < signed-data > ed25519_sk.sig

@@ -1,4 +1,4 @@
-/* $OpenBSD: sk-dummy.c,v 1.17 2026/09/16 00:45:03 djm Exp $ */
+/* $OpenBSD: sk-dummy.c,v 1.18 2026/12/05 23:47:47 djm Exp $ */
 /*
  * Copyright (c) 2019 Markus Friedl
  *
@@ -87,7 +87,7 @@ sk_api_version(void)
 }
 
 static int
-pack_key_ecdsa(struct sk_enroll_response *response)
+pack_key_ecdsa(int nid, struct sk_enroll_response *response)
 {
 #ifdef WITH_OPENSSL
 	EC_KEY *key = NULL;
@@ -103,7 +103,7 @@ pack_key_ecdsa(struct sk_enroll_response *response)
 	response->key_handle = NULL;
 	response->key_handle_len = 0;
 
-	if ((key = EC_KEY_new_by_curve_name(NID_X9_62_prime256v1)) == NULL) {
+	if ((key = EC_KEY_new_by_curve_name(nid)) == NULL) {
 		skdebug(__func__, "EC_KEY_new_by_curve_name");
 		goto out;
 	}
@@ -253,7 +253,11 @@ sk_enroll(uint32_t alg, const uint8_t *challenge, size_t challenge_len,
 	response->flags = flags;
 	switch(alg) {
 	case SSH_SK_ECDSA:
-		if (pack_key_ecdsa(response) != 0)
+		if (pack_key_ecdsa(NID_X9_62_prime256v1, response) != 0)
+			goto out;
+		break;
+	case SSH_SK_ECDSA_P384:
+		if (pack_key_ecdsa(NID_secp384r1, response) != 0)
 			goto out;
 		break;
 	case SSH_SK_ED25519:
@@ -304,7 +308,7 @@ dump(const char *preamble, const void *sv, size_t l)
 }
 
 static int
-sig_ecdsa(const uint8_t *message, size_t message_len,
+sig_ecdsa(uint32_t alg, const uint8_t *message, size_t message_len,
     const char *application, uint32_t counter, uint8_t flags,
     const uint8_t *key_handle, size_t key_handle_len,
     struct sk_sign_response *response)
@@ -312,15 +316,32 @@ sig_ecdsa(const uint8_t *message, size_t message_len,
 #ifdef WITH_OPENSSL
 	ECDSA_SIG *sig = NULL;
 	const BIGNUM *sig_r, *sig_s;
-	int ret = -1;
+	int expected_nid, ret = -1;
 	BIO *bio = NULL;
 	EVP_PKEY *pk = NULL;
 	EC_KEY *ec = NULL;
+	const EC_GROUP *g;
 	SHA2_CTX ctx;
+	const EVP_MD *md;
+	EVP_MD_CTX *mdctx = NULL;
 	uint8_t	apphash[SHA256_DIGEST_LENGTH];
-	uint8_t	sighash[SHA256_DIGEST_LENGTH];
+	uint8_t	sighash[EVP_MAX_MD_SIZE];
+	unsigned int sighash_len = 0;
 	uint8_t countbuf[4];
 
+	switch (alg) {
+	case SSH_SK_ECDSA:
+		expected_nid = NID_X9_62_prime256v1;
+		md = EVP_sha256();
+		break;
+	case SSH_SK_ECDSA_P384:
+		expected_nid = NID_secp384r1;
+		md = EVP_sha384();
+		break;
+	default:
+		skdebug(__func__, "unsupported key type %u", alg);
+		goto out;
+	}
 	/* Decode EC_KEY from key handle */
 	if ((bio = BIO_new(BIO_s_mem())) == NULL ||
 	    BIO_write(bio, key_handle, key_handle_len) != (int)key_handle_len) {
@@ -337,6 +358,11 @@ sig_ecdsa(const uint8_t *message, size_t message_len,
 	}
 	if ((ec = EVP_PKEY_get1_EC_KEY(pk)) == NULL) {
 		skdebug(__func__, "EVP_PKEY_get1_EC_KEY failed");
+		goto out;
+	}
+	if ((g = EC_KEY_get0_group(ec)) == NULL ||
+	    EC_GROUP_get_curve_name(g) != expected_nid) {
+		skdebug(__func__, "unexpected ECDSA curve");
 		goto out;
 	}
 	/* Expect message to be pre-hashed */
@@ -356,15 +382,22 @@ sig_ecdsa(const uint8_t *message, size_t message_len,
 	countbuf[3] = counter & 0xff;
 	dump("countbuf", countbuf, sizeof(countbuf));
 	dump("flags", &flags, sizeof(flags));
-	SHA256Init(&ctx);
-	SHA256Update(&ctx, apphash, sizeof(apphash));
-	SHA256Update(&ctx, &flags, sizeof(flags));
-	SHA256Update(&ctx, countbuf, sizeof(countbuf));
-	SHA256Update(&ctx, message, message_len);
-	SHA256Final(sighash, &ctx);
-	dump("sighash", sighash, sizeof(sighash));
+	if ((mdctx = EVP_MD_CTX_new()) == NULL) {
+		skdebug(__func__, "EVP_MD_CTX_new failed");
+		goto out;
+	}
+	if (EVP_DigestInit_ex(mdctx, md, NULL) != 1 ||
+	    EVP_DigestUpdate(mdctx, apphash, sizeof(apphash)) != 1 ||
+	    EVP_DigestUpdate(mdctx, &flags, sizeof(flags)) != 1 ||
+	    EVP_DigestUpdate(mdctx, countbuf, sizeof(countbuf)) != 1 ||
+	    EVP_DigestUpdate(mdctx, message, message_len) != 1 ||
+	    EVP_DigestFinal_ex(mdctx, sighash, &sighash_len) != 1) {
+		skdebug(__func__, "digest failed");
+		goto out;
+	}
+	dump("sighash", sighash, sighash_len);
 	/* create and encode signature */
-	if ((sig = ECDSA_do_sign(sighash, sizeof(sighash), ec)) == NULL) {
+	if ((sig = ECDSA_do_sign(sighash, sighash_len, ec)) == NULL) {
 		skdebug(__func__, "ECDSA_do_sign failed");
 		goto out;
 	}
@@ -383,6 +416,7 @@ sig_ecdsa(const uint8_t *message, size_t message_len,
 	explicit_bzero(&ctx, sizeof(ctx));
 	explicit_bzero(&apphash, sizeof(apphash));
 	explicit_bzero(&sighash, sizeof(sighash));
+	EVP_MD_CTX_free(mdctx);
 	ECDSA_SIG_free(sig);
 	if (ret != 0) {
 		free(response->sig_r);
@@ -504,7 +538,8 @@ sk_sign(uint32_t alg, const uint8_t *data, size_t datalen,
 	response->counter = 0x12345678;
 	switch(alg) {
 	case SSH_SK_ECDSA:
-		if (sig_ecdsa(message, sizeof(message), application,
+	case SSH_SK_ECDSA_P384:
+		if (sig_ecdsa(alg, message, sizeof(message), application,
 		    response->counter, flags, key_handle, key_handle_len,
 		    response) != 0)
 			goto out;

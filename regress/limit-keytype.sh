@@ -1,4 +1,4 @@
-#	$OpenBSD: limit-keytype.sh,v 1.11 2025/05/06 06:05:48 djm Exp $
+#	$OpenBSD: limit-keytype.sh,v 1.12 2026/12/05 23:47:47 djm Exp $
 #	Placed in the Public Domain.
 
 tid="restrict pubkey type"
@@ -13,12 +13,14 @@ mv $OBJ/ssh_proxy $OBJ/ssh_proxy.orig
 
 ktype1=ed25519; ktype2=ed25519; ktype3=ed25519;
 ktype4=ed25519; ktype5=ed25519; ktype6=ed25519;
+ktype7=ed25519
 for t in $SSH_KEYTYPES ; do 
 	case "$t" in
 		ssh-rsa)	ktype2=rsa ;;
 		ecdsa*)		ktype3=ecdsa ;;  # unused
 		sk-ssh-ed25519@openssh.com)		ktype5=ed25519-sk ;;
 		sk-ecdsa-sha2-nistp256@openssh.com)	ktype6=ecdsa-sk ;;
+		sk-ecdsa-sha2-nistp384@openssh.com)	ktype7=ecdsa384-sk ;;
 	esac
 done
 
@@ -38,6 +40,8 @@ ${SSHKEYGEN} -q -N '' -t $ktype4 -f $OBJ/user_key4 || \
 ${SSHKEYGEN} -q -N '' -t $ktype5 -f $OBJ/user_key5 || \
 	fatal "ssh-keygen failed"
 ${SSHKEYGEN} -q -N '' -t $ktype6 -f $OBJ/user_key6 || \
+	fatal "ssh-keygen failed"
+${SSHKEYGEN} -q -N '' -t $ktype7 -f $OBJ/user_key7 || \
 	fatal "ssh-keygen failed"
 ${SSHKEYGEN} -q -s $OBJ/user_ca_key -I "regress user key for $USER" \
 	-z $$ -n ${USER},mekmitasdigoat $OBJ/user_key3 ||

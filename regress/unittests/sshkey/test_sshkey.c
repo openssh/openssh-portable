@@ -1,4 +1,4 @@
-/* 	$OpenBSD: test_sshkey.c,v 1.36 2026/12/05 06:27:06 djm Exp $ */
+/* 	$OpenBSD: test_sshkey.c,v 1.37 2026/12/05 23:47:47 djm Exp $ */
 /*
  * Regress test for sshkey.h key management API
  *
@@ -765,6 +765,128 @@ sshkey_tests(void)
 	k1 = k2 = k3 = NULL;
 	sshbuf_free(b);
 	TEST_DONE();
+
+#ifdef ENABLE_SK
+	TEST_START("ECDSA384-SK properties and helpers");
+	k1 = sshkey_new(KEY_ECDSA_P384_SK);
+	ASSERT_PTR_NE(k1, NULL);
+	ASSERT_INT_EQ(sshkey_is_sk(k1), 1);
+	ASSERT_INT_EQ(sshkey_type_plain(k1->type), KEY_ECDSA_P384_SK);
+	ASSERT_INT_EQ(sshkey_to_certified(k1), 0);
+	ASSERT_INT_EQ(k1->type, KEY_ECDSA_P384_SK_CERT);
+	ASSERT_INT_EQ(sshkey_is_sk(k1), 1);
+	ASSERT_INT_EQ(sshkey_type_plain(k1->type), KEY_ECDSA_P384_SK);
+	ASSERT_INT_EQ(sshkey_drop_cert(k1), 0);
+	ASSERT_INT_EQ(k1->type, KEY_ECDSA_P384_SK);
+	sshkey_free(k1);
+	k1 = NULL;
+	ASSERT_INT_EQ(sshkey_type_from_name(
+	    "sk-ecdsa-sha2-nistp384@openssh.com"), KEY_ECDSA_P384_SK);
+	ASSERT_INT_EQ(sshkey_type_from_name(
+	    "sk-ecdsa-sha2-nistp384-cert-v01@openssh.com"),
+	    KEY_ECDSA_P384_SK_CERT);
+	ASSERT_INT_EQ(sshkey_type_from_shortname("ecdsa384-sk"),
+	    KEY_ECDSA_P384_SK);
+	ASSERT_INT_EQ(sshkey_load_public(test_data_file("ecdsa384_sk1.pub"),
+	    &k1, NULL), 0);
+	ASSERT_U_INT_EQ(sshkey_size(k1), 384);
+	ASSERT_INT_EQ(sshkey_is_sk(k1), 1);
+	ASSERT_STRING_EQ(sshkey_type(k1), "ECDSA384-SK");
+	ASSERT_STRING_EQ(sshkey_ssh_name(k1),
+	    "sk-ecdsa-sha2-nistp384@openssh.com");
+	ASSERT_STRING_EQ(sshkey_ssh_name_plain(k1),
+	    "sk-ecdsa-sha2-nistp384@openssh.com");
+	ASSERT_INT_EQ(sshkey_to_certified(k1), 0);
+	ASSERT_U_INT_EQ(sshkey_size(k1), 384);
+	ASSERT_INT_EQ(sshkey_is_sk(k1), 1);
+	ASSERT_STRING_EQ(sshkey_type(k1), "ECDSA384-SK-CERT");
+	ASSERT_STRING_EQ(sshkey_ssh_name(k1),
+	    "sk-ecdsa-sha2-nistp384-cert-v01@openssh.com");
+	ASSERT_STRING_EQ(sshkey_ssh_name_plain(k1),
+	    "sk-ecdsa-sha2-nistp384@openssh.com");
+	ASSERT_INT_EQ(sshkey_drop_cert(k1), 0);
+	ASSERT_U_INT_EQ(sshkey_size(k1), 384);
+	ASSERT_STRING_EQ(sshkey_type(k1), "ECDSA384-SK");
+	sshkey_free(k1);
+	k1 = NULL;
+	ASSERT_INT_EQ(sshkey_match_keyname_to_sigalgs(
+	    "sk-ecdsa-sha2-nistp384@openssh.com",
+	    "sk-ecdsa-sha2-nistp384@openssh.com"), 1);
+	ASSERT_INT_EQ(sshkey_match_keyname_to_sigalgs(
+	    "sk-ecdsa-sha2-nistp384-cert-v01@openssh.com",
+	    "sk-ecdsa-sha2-nistp384-cert-v01@openssh.com"), 1);
+	ASSERT_INT_EQ(sshkey_match_keyname_to_sigalgs(
+	    "sk-ecdsa-sha2-nistp384@openssh.com",
+	    "webauthn-sk-ecdsa-sha2-nistp256@openssh.com"), 0);
+	ASSERT_INT_EQ(sshkey_match_keyname_to_sigalgs(
+	    "sk-ecdsa-sha2-nistp384@openssh.com",
+	    "sk-ecdsa-sha2-nistp256@openssh.com"), 0);
+	ASSERT_INT_EQ(sshkey_match_keyname_to_sigalgs(
+	    "sk-ecdsa-sha2-nistp384@openssh.com",
+	    "webauthn-sk-ecdsa-sha2-nistp384@openssh.com"), 0);
+	TEST_DONE();
+
+	TEST_START("ECDSA384-SK verify rejects wrong algorithm and webauthn");
+	ASSERT_INT_EQ(sshkey_load_public(test_data_file("ecdsa384_sk1.pub"),
+	    &k1, NULL), 0);
+	ASSERT_INT_EQ(sshkey_load_public(test_data_file("ecdsa_sk1.pub"),
+	    &k2, NULL), 0);
+	{
+		struct sshbuf *sb, *inner;
+		u_char zeros[32];
+		const char * const bad_p384[] = {
+			"sk-ecdsa-sha2-nistp256@openssh.com",
+			"webauthn-sk-ecdsa-sha2-nistp256@openssh.com",
+			"webauthn-sk-ecdsa-sha2-nistp384@openssh.com",
+		};
+		size_t i;
+
+		memset(zeros, 0, sizeof(zeros));
+		inner = sshbuf_new();
+		ASSERT_PTR_NE(inner, NULL);
+		ASSERT_INT_EQ(sshbuf_put_string(inner, "\x01", 1), 0);
+		ASSERT_INT_EQ(sshbuf_put_string(inner, "\x01", 1), 0);
+
+		for (i = 0; i < sizeof(bad_p384) / sizeof(bad_p384[0]); i++) {
+			sb = sshbuf_new();
+			ASSERT_PTR_NE(sb, NULL);
+			ASSERT_INT_EQ(sshbuf_put_cstring(sb, bad_p384[i]), 0);
+			ASSERT_INT_EQ(sshbuf_put_stringb(sb, inner), 0);
+			ASSERT_INT_EQ(sshbuf_put_u8(sb, 0x01), 0);
+			ASSERT_INT_EQ(sshbuf_put_u32(sb, 1), 0);
+			if (strncmp(bad_p384[i], "webauthn-", 9) == 0) {
+				ASSERT_INT_EQ(sshbuf_put_cstring(sb,
+				    "https://example.com"), 0);
+				ASSERT_INT_EQ(sshbuf_put_cstring(sb, "{}"), 0);
+				ASSERT_INT_EQ(sshbuf_put_string(sb, "", 0), 0);
+			}
+			ASSERT_INT_EQ(sshkey_verify(k1, sshbuf_ptr(sb),
+			    sshbuf_len(sb), zeros, sizeof(zeros), NULL, 0, NULL),
+			    SSH_ERR_INVALID_FORMAT);
+			sshbuf_free(sb);
+		}
+
+		sb = sshbuf_new();
+		ASSERT_PTR_NE(sb, NULL);
+		ASSERT_INT_EQ(sshbuf_put_cstring(sb,
+		    "sk-ecdsa-sha2-nistp384@openssh.com"), 0);
+		ASSERT_INT_EQ(sshbuf_put_stringb(sb, inner), 0);
+		ASSERT_INT_EQ(sshbuf_put_u8(sb, 0x01), 0);
+		ASSERT_INT_EQ(sshbuf_put_u32(sb, 1), 0);
+		ASSERT_INT_EQ(sshkey_verify(k2, sshbuf_ptr(sb), sshbuf_len(sb),
+		    zeros, sizeof(zeros), NULL, 0, NULL),
+		    SSH_ERR_INVALID_FORMAT);
+		ASSERT_INT_NE(sshkey_verify(k1, sshbuf_ptr(sb), sshbuf_len(sb),
+		    zeros, sizeof(zeros),
+		    "sk-ecdsa-sha2-nistp256@openssh.com", 0, NULL), 0);
+		sshbuf_free(sb);
+		sshbuf_free(inner);
+	}
+	sshkey_free(k1);
+	sshkey_free(k2);
+	k1 = k2 = NULL;
+	TEST_DONE();
+#endif /* ENABLE_SK */
 #endif /* WITH_OPENSSL */
 }
 
