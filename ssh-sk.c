@@ -52,14 +52,14 @@ struct sshsk_provider {
 	uint32_t (*sk_api_version)(void);
 
 	/* Enroll a U2F key (private key generation) */
-	int (*sk_enroll)(int alg, const uint8_t *challenge,
+	int (*sk_enroll)(uint32_t alg, const uint8_t *challenge,
 	    size_t challenge_len, const char *application, uint8_t flags,
 	    const char *pin, struct sk_option **opts,
 	    struct sk_enroll_response **enroll_response);
 
 	/* Sign a challenge */
-	int (*sk_sign)(int alg, const uint8_t *message, size_t message_len,
-	    const char *application,
+	int (*sk_sign)(uint32_t alg, const uint8_t *message,
+	    size_t message_len, const char *application,
 	    const uint8_t *key_handle, size_t key_handle_len,
 	    uint8_t flags, const char *pin, struct sk_option **opts,
 	    struct sk_sign_response **sign_response);
@@ -70,11 +70,11 @@ struct sshsk_provider {
 };
 
 /* Built-in version */
-int ssh_sk_enroll(int alg, const uint8_t *challenge,
+int ssh_sk_enroll(uint32_t alg, const uint8_t *challenge,
     size_t challenge_len, const char *application, uint8_t flags,
     const char *pin, struct sk_option **opts,
     struct sk_enroll_response **enroll_response);
-int ssh_sk_sign(int alg, const uint8_t *message, size_t message_len,
+int ssh_sk_sign(uint32_t alg, const uint8_t *message, size_t message_len,
     const char *application,
     const uint8_t *key_handle, size_t key_handle_len,
     uint8_t flags, const char *pin, struct sk_option **opts,
@@ -294,7 +294,7 @@ sshsk_ed25519_assemble(struct sk_enroll_response *resp, struct sshkey **keyp)
 }
 
 static int
-sshsk_key_from_response(int alg, const char *application, uint8_t flags,
+sshsk_key_from_response(uint32_t alg, const char *application, uint8_t flags,
     struct sk_enroll_response *resp, struct sshkey **keyp)
 {
 	struct sshkey *key = NULL;
@@ -320,7 +320,7 @@ sshsk_key_from_response(int alg, const char *application, uint8_t flags,
 			goto out;
 		break;
 	default:
-		error_f("unsupported algorithm %d", alg);
+		error_f("unsupported algorithm %u", alg);
 		r = SSH_ERR_INVALID_ARGUMENT;
 		goto out;
 	}
@@ -477,7 +477,7 @@ sshsk_enroll(int type, const char *provider_path, const char *device,
 	struct sk_enroll_response *resp = NULL;
 	struct sk_option **opts = NULL;
 	int r = SSH_ERR_INTERNAL_ERROR;
-	int alg;
+	uint32_t alg;
 
 	debug_f("provider \"%s\", device \"%s\", application \"%s\", "
 	    "userid \"%s\", flags 0x%02x, challenge len %zu%s",
@@ -644,7 +644,8 @@ sshsk_sign(const char *provider_path, struct sshkey *key,
 {
 	struct sshsk_provider *skp = NULL;
 	int r = SSH_ERR_INTERNAL_ERROR;
-	int type, alg;
+	int type;
+	uint32_t alg;
 	struct sk_sign_response *resp = NULL;
 	struct sshbuf *inner_sig = NULL, *sig = NULL;
 	struct sk_option **opts = NULL;
@@ -820,7 +821,7 @@ sshsk_load_resident(const char *provider_path, const char *device,
 		goto out;
 	}
 	for (i = 0; i < nrks; i++) {
-		debug3_f("rk %zu: slot %zu, alg %d, app \"%s\", uidlen %zu",
+		debug3_f("rk %zu: slot %zu, alg %u, app \"%s\", uidlen %zu",
 		    i, rks[i]->slot, rks[i]->alg, rks[i]->application,
 		    rks[i]->user_id_len);
 		/* XXX need better filter here */
