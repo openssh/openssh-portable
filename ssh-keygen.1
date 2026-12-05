@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-keygen.1,v 1.248 2026/12/04 21:18:40 naddy Exp $
+.\"	$OpenBSD: ssh-keygen.1,v 1.249 2026/12/05 00:54:49 djm Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -35,7 +35,7 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd $Mdocdate: December 4 2026 $
+.Dd $Mdocdate: December 5 2026 $
 .Dt SSH-KEYGEN 1
 .Os
 .Sh NAME
@@ -615,7 +615,8 @@ The possible values are
 .Dq ecdsa-sk ,
 .Dq ed25519 ,
 .Dq ed25519-sk ,
-.Dq mldsa44-ed25519
+.Dq mldsa44-ed25519 ,
+.Dq mldsa87-p384 ,
 or
 .Dq rsa .
 .Pp
