@@ -227,10 +227,8 @@ ssh_mldsa87_p384_deserialize_private(const char *ktype, struct sshbuf *b,
 	}
 	if ((r = sshkey_ec_validate_private(ec)) != 0)
 		goto out;
-	if (EC_KEY_check_key(ec) != 1) {
-		r = SSH_ERR_LIBCRYPTO_ERROR;
+	if (EC_KEY_check_key(ec) != 1)
 		goto out;
-	}
 	if (EVP_PKEY_set1_EC_KEY(key->pkey, ec) != 1) {
 		r = SSH_ERR_LIBCRYPTO_ERROR;
 		goto out;
