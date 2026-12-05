@@ -1,4 +1,4 @@
-#	$OpenBSD: Makefile,v 1.23 2026/07/28 09:55:44 markus Exp $
+#	$OpenBSD: Makefile,v 1.24 2026/12/05 06:27:06 djm Exp $
 
 PROG=test_kex
 SRCS=tests.c test_kex.c test_proposal.c
@@ -12,7 +12,7 @@ SRCS+=addr.c addrmatch.c bitmap.c packet.c dispatch.c canohost.c ssh_api.c
 SRCS+=compat.c
 SRCS+=cipher-chachapoly.c chacha.c poly1305.c ssh-ecdsa-sk.c ssh-sk.c
 SRCS+=ssh-ed25519-sk.c sk-usbhid.c ssh-pkcs11-client.c ssherr-libcrypto.c
-SRCS+=libcrux-mlkem-mldsa.c ssh-mldsa-eddsa.c
+SRCS+=libcrux-mlkem-mldsa.c ssh-mldsa-eddsa.c ssh-mldsa-ecdsa.c
 
 SRCS+=	kex.c
 SRCS+=	kex-names.c

@@ -1,4 +1,4 @@
-#	$OpenBSD: Makefile,v 1.17 2026/06/14 04:08:06 djm Exp $
+#	$OpenBSD: Makefile,v 1.18 2026/12/05 06:27:06 djm Exp $
 
 PROG=test_sshkey
 SRCS=tests.c test_sshkey.c test_file.c test_fuzz.c common.c
@@ -12,6 +12,7 @@ SRCS+=addr.c addrmatch.c bitmap.c
 SRCS+=cipher-chachapoly.c chacha.c poly1305.c ssh-ecdsa-sk.c ssh-sk.c
 SRCS+=ssh-ed25519-sk.c sk-usbhid.c ssh-pkcs11-client.c
 SRCS+=utf8.c ssherr-libcrypto.c libcrux-mlkem-mldsa.c ssh-mldsa-eddsa.c
+SRCS+=ssh-mldsa-ecdsa.c
 
 SRCS+=digest-openssl.c ed25519-openssl.c
 #SRCS+=digest-libc.c ed25519.c
