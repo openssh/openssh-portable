@@ -48,6 +48,7 @@
 #include "progressmeter.h"
 #include "misc.h"
 #include "utf8.h"
+#include "match.h"
 
 #include "sftp.h"
 #include "sftp-common.h"
@@ -93,6 +94,7 @@ struct sftp_conn {
 #define SFTP_EXT_PATH_EXPAND		0x00000080
 #define SFTP_EXT_COPY_DATA		0x00000100
 #define SFTP_EXT_GETUSERSGROUPS_BY_ID	0x00000200
+#define SFTP_EXT_CHECK_FILE		0x00000400
 	u_int exts;
 	uint64_t limit_kbps;
 	struct bwlimit bwlimit_in, bwlimit_out;
@@ -535,6 +537,14 @@ sftp_init(int fd_in, int fd_out, u_int transfer_buflen, u_int num_requests,
 		    "users-groups-by-id@openssh.com") == 0 &&
 		    strcmp((char *)value, "1") == 0) {
 			ret->exts |= SFTP_EXT_GETUSERSGROUPS_BY_ID;
+			known = 1;
+		} else if (strcmp(name, "check-file") == 0) {
+			/*
+			 * draft-ietf-secsh-filexfer-extensions-00 advertises
+			 * both check-file-handle and check-file-name under
+			 * this one name and gives its data no fixed value.
+			 */
+			ret->exts |= SFTP_EXT_CHECK_FILE;
 			known = 1;
 		}
 		if (known) {
@@ -3092,6 +3102,101 @@ sftp_remote_is_dir(struct sftp_conn *conn, const char *path)
 	return S_ISDIR(a.perm);
 }
 
+int
+sftp_can_check_file(struct sftp_conn *conn)
+{
+	return (conn->exts & SFTP_EXT_CHECK_FILE) != 0;
+}
+
+/*
+ * Hash the whole of remote file "path" with the check-file-name extension
+ * (draft-ietf-secsh-filexfer-extensions-00 section 3), letting the server
+ * pick the first algorithm it supports from the comma-separated list "algs".
+ * On success returns 0, with the algorithm used in *algp and the hash as
+ * a lowercase hex string in *hexp, both of which the caller must free.
+ */
+int
+sftp_check_file_name(struct sftp_conn *conn, const char *path,
+    const char *algs, char **algp, char **hexp)
+{
+	struct sshbuf *msg;
+	u_int expected_id, id;
+	u_char type;
+	char *alg = NULL, *match;
+	int r;
+
+	*algp = NULL;
+	*hexp = NULL;
+	if (!sftp_can_check_file(conn)) {
+		error("Server does not support the check-file extension");
+		return -1;
+	}
+
+	if ((msg = sshbuf_new()) == NULL)
+		fatal_f("sshbuf_new failed");
+	expected_id = id = conn->msg_id++;
+	debug2("Sending SSH2_FXP_EXTENDED(check-file-name) \"%s\" [%s]",
+	    path, algs);
+	/* start-offset 0, length 0 (to EOF), block-size 0 (one hash) */
+	if ((r = sshbuf_put_u8(msg, SSH2_FXP_EXTENDED)) != 0 ||
+	    (r = sshbuf_put_u32(msg, id)) != 0 ||
+	    (r = sshbuf_put_cstring(msg, "check-file-name")) != 0 ||
+	    (r = sshbuf_put_cstring(msg, path)) != 0 ||
+	    (r = sshbuf_put_cstring(msg, algs)) != 0 ||
+	    (r = sshbuf_put_u64(msg, 0)) != 0 ||
+	    (r = sshbuf_put_u64(msg, 0)) != 0 ||
+	    (r = sshbuf_put_u32(msg, 0)) != 0)
+		fatal_fr(r, "compose");
+	send_msg(conn, msg);
+	get_msg(conn, msg);
+	if ((r = sshbuf_get_u8(msg, &type)) != 0 ||
+	    (r = sshbuf_get_u32(msg, &id)) != 0)
+		fatal_fr(r, "parse");
+	debug3("Received check-file reply T:%u I:%u", type, id);
+	if (id != expected_id)
+		fatal("ID mismatch (%u != %u)", id, expected_id);
+	if (type == SSH2_FXP_STATUS) {
+		u_int status;
+		char *errmsg;
+
+		if ((r = sshbuf_get_u32(msg, &status)) != 0 ||
+		    (r = sshbuf_get_cstring(msg, &errmsg, NULL)) != 0)
+			fatal_fr(r, "parse status");
+		error("check-file \"%s\" (%s): %s", path, algs,
+		    *errmsg == '\0' ? fx2txt(status) : errmsg);
+		free(errmsg);
+		sshbuf_free(msg);
+		return -1;
+	} else if (type != SSH2_FXP_EXTENDED_REPLY)
+		fatal("Expected SSH2_FXP_EXTENDED_REPLY(%u) packet, got %u",
+		    SSH2_FXP_EXTENDED_REPLY, type);
+
+	/* string hash-algo-used, then the hash itself with no length */
+	if ((r = sshbuf_get_cstring(msg, &alg, NULL)) != 0)
+		fatal_fr(r, "parse check-file reply");
+	/* match_list splits alg on commas too, so it must match whole */
+	match = match_list(alg, algs, NULL);
+	if (match == NULL || strcmp(match, alg) != 0) {
+		error("check-file \"%s\": server used algorithm \"%s\", "
+		    "which was not requested", path, alg);
+		free(match);
+		goto fail;
+	}
+	free(match);
+	if (sshbuf_len(msg) == 0) {
+		error("check-file \"%s\": server sent no hash", path);
+		goto fail;
+	}
+	if ((*hexp = sshbuf_dtob16(msg)) == NULL)
+		fatal_f("sshbuf_dtob16 failed");
+	*algp = alg;
+	sshbuf_free(msg);
+	return 0;
+ fail:
+	free(alg);
+	sshbuf_free(msg);
+	return -1;
+}
 
 /* Check whether path returned from glob(..., GLOB_MARK, ...) is a directory */
 int

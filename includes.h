@@ -18,6 +18,14 @@
 
 #include "config.h"
 
+/*
+ * Objects built with -DSSH_NO_LIBCRYPTO use no libcrypto even when the rest
+ * of the build does, e.g. the digest code linked into sftp-server.
+ */
+#ifdef SSH_NO_LIBCRYPTO
+# undef WITH_OPENSSL
+#endif
+
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE /* activate extra prototypes for glibc */
 #endif

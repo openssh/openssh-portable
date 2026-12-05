@@ -41,6 +41,7 @@
 #include "xmalloc.h"
 #include "sshbuf.h"
 #include "ssherr.h"
+#include "digest.h"
 #include "log.h"
 #include "misc.h"
 #include "match.h"
@@ -56,6 +57,9 @@ char *sftp_realpath(const char *, char *); /* sftp-realpath.c */
 
 /* Maximum amount of request or reply data we are willing to queue */
 #define SFTP_MAX_QUEUE_LENGTH (8 * SFTP_MAX_MSG_LENGTH)
+
+/* Hash algorithms check-file supports. */
+#define CHECK_FILE_HASH_ALGS "md5,sha1,sha256,sha384,sha512"
 
 /* Our verbosity */
 static LogLevel log_level = SYSLOG_LEVEL_ERROR;
@@ -119,6 +123,8 @@ static void process_extended_expand(uint32_t id);
 static void process_extended_copy_data(uint32_t id);
 static void process_extended_home_directory(uint32_t id);
 static void process_extended_get_users_groups_by_id(uint32_t id);
+static void process_extended_check_file_handle(uint32_t id);
+static void process_extended_check_file_name(uint32_t id);
 static void process_extended(uint32_t id);
 
 struct sftp_handler {
@@ -169,6 +175,11 @@ static const struct sftp_handler extended_handlers[] = {
 	    process_extended_home_directory, 0 },
 	{ "users-groups-by-id", "users-groups-by-id@openssh.com", 0,
 	    process_extended_get_users_groups_by_id, 0 },
+	/* Both check-file requests share one name for -P/-p and -Q. */
+	{ "check-file", "check-file-handle", 0,
+	    process_extended_check_file_handle, 0 },
+	{ "check-file", "check-file-name", 0,
+	    process_extended_check_file_name, 0 },
 	{ NULL, NULL, 0, NULL, 0 }
 };
 
@@ -210,6 +221,19 @@ request_permitted(const struct sftp_handler *h)
 		return 0;
 	}
 	return 1;
+}
+
+/* As request_permitted, for the handler of non-extended request "type" */
+static int
+request_type_permitted(u_int type)
+{
+	int i;
+
+	for (i = 0; handlers[i].handler != NULL; i++) {
+		if (handlers[i].type == type)
+			return request_permitted(&handlers[i]);
+	}
+	return 0;
 }
 
 static int
@@ -730,6 +754,31 @@ compose_extension(struct sshbuf *msg, const char *name, const char *ver)
 	return 0;
 }
 
+/*
+ * check-file is advertised under one name for both of its requests, which
+ * draft-ietf-secsh-filexfer-extensions-00 section 3 says "MUST either be
+ * supported or neither". Both handlers share the internal name "check-file",
+ * so checking request_permitted for one covers both, but compose_extension
+ * can't be used because no request is named "check-file" on the wire.
+ */
+static void
+compose_check_file_extension(struct sshbuf *msg)
+{
+	const struct sftp_handler *exthnd;
+	int r;
+
+	if ((exthnd = extended_handler_byname("check-file-handle")) == NULL)
+		fatal_f("internal error: no handler for check-file-handle");
+	if (!request_permitted(exthnd)) {
+		debug2_f("refusing to advertise disallowed extension "
+		    "check-file");
+		return;
+	}
+	if ((r = sshbuf_put_cstring(msg, "check-file")) != 0 ||
+	    (r = sshbuf_put_cstring(msg, "1")) != 0)
+		fatal_fr(r, "compose check-file");
+}
+
 /* parse incoming */
 
 static void
@@ -759,6 +808,7 @@ process_init(void)
 	compose_extension(msg, "copy-data", "1");
 	compose_extension(msg, "home-directory", "1");
 	compose_extension(msg, "users-groups-by-id@openssh.com", "1");
+	compose_check_file_extension(msg);
 
 	send_msg(msg);
 	sshbuf_free(msg);
@@ -1821,6 +1871,299 @@ process_extended_get_users_groups_by_id(uint32_t id)
 	sshbuf_free(msg);
 }
 
+/*
+ * check-file: hash [offset, offset + len) of fd (len == 0: to EOF), which
+ * must be a regular file, with the first algorithm in hash_algo_list that
+ * we support, in block_size blocks (0: one hash over the whole range), and
+ * send the reply or a status. handle is the request's handle, or -1 if
+ * there is none. Returns the number of bytes read.
+ */
+static uint64_t
+check_file_hash(uint32_t id, int handle, int fd, const char *hash_algo_list,
+    uint64_t offset, uint64_t len, uint32_t block_size)
+{
+	u_char buf[64*1024], digest[SSH_DIGEST_MAX_LENGTH];
+	const size_t max_reply = SFTP_MAX_MSG_LENGTH - 4;
+	int hash_algo_id = -1;
+	char *hash_algo_name = NULL;
+	const char *errmsg = NULL;
+	uint64_t remaining, hint_len, hint_blocks, max_blocks, total = 0;
+	uint64_t block_left, block_bytes;
+	int r, flags, done, status = SSH2_FX_FAILURE;
+	size_t want, nread, digest_size;
+	struct stat st;
+	struct ssh_digest_ctx *digest_ctx = NULL;
+	struct sshbuf *resp_msg;
+
+	if ((resp_msg = sshbuf_new()) == NULL)
+		fatal_f("sshbuf_new failed");
+
+	/* Choose the first algorithm in the client's list that we support. */
+	hash_algo_name = match_list(hash_algo_list, CHECK_FILE_HASH_ALGS, NULL);
+	if (hash_algo_name == NULL) {
+		error_f("no supported hash algorithm among [%s]",
+		    hash_algo_list);
+		status = SSH2_FX_OP_UNSUPPORTED;
+		goto out;
+	}
+	if (strcmp(hash_algo_name, "md5") == 0)
+		hash_algo_id = SSH_DIGEST_MD5;
+	else if (strcmp(hash_algo_name, "sha1") == 0)
+		hash_algo_id = SSH_DIGEST_SHA1;
+	else if (strcmp(hash_algo_name, "sha256") == 0)
+		hash_algo_id = SSH_DIGEST_SHA256;
+	else if (strcmp(hash_algo_name, "sha384") == 0)
+		hash_algo_id = SSH_DIGEST_SHA384;
+	else if (strcmp(hash_algo_name, "sha512") == 0)
+		hash_algo_id = SSH_DIGEST_SHA512;
+	digest_size = ssh_digest_bytes(hash_algo_id);
+	if (hash_algo_id == -1 || digest_size == 0) {
+		error_f("hash algorithm \"%s\" unavailable", hash_algo_name);
+		status = SSH2_FX_OP_UNSUPPORTED;
+		goto out;
+	}
+
+	/* "The block-size MUST NOT be smaller than 256 bytes"; 0 = one hash */
+	if (block_size != 0 && block_size < 256) {
+		error_f("block size %lu too small", (unsigned long)block_size);
+		errmsg = "Block size too small";
+		goto out;
+	}
+
+	if (fstat(fd, &st) != 0) {
+		status = errno_to_portable(errno);
+		error_f("fstat read_fd failed: %s", strerror(errno));
+		goto out;
+	}
+	/*
+	 * The draft leaves anything but a regular file undefined, and a
+	 * device such as /dev/zero would never reach EOF.
+	 */
+	if (S_ISDIR(st.st_mode)) {
+		errmsg = "Is a directory";
+		goto out;
+	}
+	if (!S_ISREG(st.st_mode)) {
+		errmsg = "Not a regular file";
+		goto out;
+	}
+	/* check-file-name opens with O_NONBLOCK; reads may now block */
+	if ((flags = fcntl(fd, F_GETFL)) == -1 ||
+	    ((flags & O_NONBLOCK) != 0 &&
+	    fcntl(fd, F_SETFL, flags & ~O_NONBLOCK) == -1)) {
+		status = errno_to_portable(errno);
+		error_f("fcntl: %s", strerror(errno));
+		goto out;
+	}
+
+	/*
+	 * The reply must fit in one SFTP message, and with send_msg's length
+	 * prefix in the SFTP_MAX_MSG_LENGTH of output queue space reserved
+	 * for it. Use the current file size as a hint to refuse requests that
+	 * obviously won't fit before doing any work; the file may still grow
+	 * while it is read, so the reply buffer's maximum size enforces the
+	 * limit below as well.
+	 */
+	if ((r = sshbuf_put_u8(resp_msg, SSH2_FXP_EXTENDED_REPLY)) != 0 ||
+	    (r = sshbuf_put_u32(resp_msg, id)) != 0 ||
+	    (r = sshbuf_put_cstring(resp_msg, hash_algo_name)) != 0)
+		fatal_fr(r, "compose");
+	if ((r = sshbuf_set_max_size(resp_msg, max_reply)) != 0)
+		fatal_fr(r, "sshbuf_set_max_size");
+	max_blocks = (max_reply - sshbuf_len(resp_msg)) / digest_size;
+	hint_len = (st.st_size > 0 && (uint64_t)st.st_size > offset) ?
+	    (uint64_t)st.st_size - offset : 0;
+	if (len != 0 && len < hint_len)
+		hint_len = len;
+	hint_blocks = block_size == 0 ? 1 :
+	    hint_len / block_size + (hint_len % block_size != 0);
+	if (hint_blocks > max_blocks) {
+		error_f("%llu blocks of %zu bytes exceed maximum message size",
+		    (unsigned long long)hint_blocks, digest_size);
+		errmsg = "Too many blocks for reply";
+		goto out;
+	}
+
+	if (lseek(fd, offset, SEEK_SET) < 0) {
+		status = errno_to_portable(errno);
+		error_f("read_seek failed");
+		goto out;
+	}
+
+	/*
+	 * Hash block by block until EOF or until len bytes (len == 0: no
+	 * limit) have been read. EOF, not the fstat size, ends the range. A
+	 * block that gets no data at all yields no hash, except that
+	 * block_size == 0 always yields exactly one hash over the range.
+	 */
+	remaining = len;
+	done = 0;
+	while (!done) {
+		if ((digest_ctx = ssh_digest_start(hash_algo_id)) == NULL) {
+			error_f("ssh_digest_start failed");
+			goto out;
+		}
+		block_left = block_size;
+		block_bytes = 0;
+		while (!done && (block_size == 0 || block_left > 0)) {
+			want = sizeof(buf);
+			if (block_size != 0 && block_left < want)
+				want = block_left;
+			if (len != 0 && remaining < want)
+				want = remaining;
+			if (want == 0) {
+				done = 1;	/* read all len bytes */
+				break;
+			}
+			/* atomicio returns short only on EOF (errno EPIPE) */
+			nread = atomicio(read, fd, buf, want);
+			if (nread != want) {
+				if (errno != EPIPE) {
+					status = errno_to_portable(errno);
+					error_f("read failed: %s",
+					    strerror(errno));
+					goto out;
+				}
+				done = 1;
+			}
+			if (nread == 0)
+				break;
+			handle_update_read(handle, nread);
+			total += nread;
+			if (ssh_digest_update(digest_ctx, buf, nread) != 0) {
+				error_f("ssh_digest_update failed");
+				goto out;
+			}
+			block_bytes += nread;
+			if (block_size != 0)
+				block_left -= nread;
+			if (len != 0)
+				remaining -= nread;
+		}
+		if (block_bytes > 0 || block_size == 0) {
+			if (ssh_digest_final(digest_ctx, digest,
+			    sizeof(digest)) != 0) {
+				error_f("ssh_digest_final failed");
+				goto out;
+			}
+			/* Hashes go one after another, with no decoration. */
+			if ((r = sshbuf_put(resp_msg, digest, digest_size)) != 0) {
+				if (r != SSH_ERR_NO_BUFFER_SPACE)
+					fatal_fr(r, "compose");
+				error_f("reply exceeds maximum message size");
+				errmsg = "Too many blocks for reply";
+				goto out;
+			}
+		}
+		ssh_digest_free(digest_ctx);
+		digest_ctx = NULL;
+		if (block_size == 0)
+			done = 1;
+	}
+
+	send_msg(resp_msg);
+	status = SSH2_FX_OK;
+ out:
+	if (status != SSH2_FX_OK)
+		send_status_errmsg(id, status, errmsg);
+	explicit_bzero(digest, sizeof(digest));
+	ssh_digest_free(digest_ctx);
+	sshbuf_free(resp_msg);
+	free(hash_algo_name);
+	return total;
+}
+
+static void
+process_extended_check_file_handle(uint32_t id)
+{
+	char *hash_algo_list;
+	uint64_t offset, len;
+	uint32_t block_size;
+	int r, handle, fd;
+
+	if ((r = get_handle(iqueue, &handle)) != 0 ||
+	    (r = sshbuf_get_cstring(iqueue, &hash_algo_list, NULL)) != 0 ||
+	    (r = sshbuf_get_u64(iqueue, &offset)) != 0 ||
+	    (r = sshbuf_get_u64(iqueue, &len)) != 0 ||
+	    (r = sshbuf_get_u32(iqueue, &block_size)) != 0)
+		fatal_fr(r, "buffer error");
+
+	debug("request %u: check_file_handle of \"%s\" (handle %d) off %llu "
+	    "len %llu block %lu using algo(s) [%s]",
+	    id, handle_to_name(handle), handle,
+	    (unsigned long long)offset, (unsigned long long)len,
+	    (unsigned long)block_size, hash_algo_list);
+
+	/* Hashing reads the file's contents, so it needs read permission */
+	if (!request_type_permitted(SSH2_FXP_READ) ||
+	    (handle_to_flags(handle) & O_ACCMODE) == O_WRONLY)
+		send_status(id, SSH2_FX_PERMISSION_DENIED);
+	else if ((fd = handle_to_fd(handle)) < 0) {
+		error_f("bad read fd");
+		send_status(id, errno_to_portable(EBADF));
+	} else {
+		check_file_hash(id, handle, fd, hash_algo_list,
+		    offset, len, block_size);
+	}
+	free(hash_algo_list);
+}
+
+static void
+process_extended_check_file_name(uint32_t id)
+{
+	char *name, *hash_algo_list;
+	uint64_t offset, len, nread;
+	uint32_t block_size;
+	int r, fd = -1, status = SSH2_FX_FAILURE;
+
+	if ((r = sshbuf_get_cstring(iqueue, &name, NULL)) != 0 ||
+	    (r = sshbuf_get_cstring(iqueue, &hash_algo_list, NULL)) != 0 ||
+	    (r = sshbuf_get_u64(iqueue, &offset)) != 0 ||
+	    (r = sshbuf_get_u64(iqueue, &len)) != 0 ||
+	    (r = sshbuf_get_u32(iqueue, &block_size)) != 0)
+		fatal_fr(r, "buffer error");
+
+	debug("request %u: check_file_name \"%s\" off %llu len %llu "
+	    "block %lu using algo(s) [%s]", id, name,
+	    (unsigned long long)offset, (unsigned long long)len,
+	    (unsigned long)block_size, hash_algo_list);
+	logit("check-file-name \"%s\"", name);
+
+	/*
+	 * Hashing a file by name opens and reads it without SSH2_FXP_OPEN or
+	 * SSH2_FXP_READ, so refuse unless both are permitted: otherwise
+	 * "-P open", "-P read" (or an allowlist without them) could be
+	 * bypassed.
+	 */
+	if (!request_type_permitted(SSH2_FXP_OPEN) ||
+	    !request_type_permitted(SSH2_FXP_READ)) {
+		status = SSH2_FX_PERMISSION_DENIED;
+		goto out;
+	}
+
+	/*
+	 * O_NONBLOCK so that opening a FIFO cannot block the server;
+	 * check_file_hash refuses anything but a regular file.
+	 */
+	if ((fd = open(name, O_RDONLY|O_NONBLOCK)) == -1) {
+		status = errno_to_portable(errno);
+		goto out;
+	}
+
+	nread = check_file_hash(id, -1, fd, hash_algo_list,
+	    offset, len, block_size);
+	logit("check-file-name \"%s\" bytes read %llu", name,
+	    (unsigned long long)nread);
+	status = SSH2_FX_OK;	/* check_file_hash sent the reply */
+ out:
+	if (status != SSH2_FX_OK)
+		send_status(id, status);
+	if (fd != -1)
+		close(fd);
+	free(name);
+	free(hash_algo_list);
+}
+
 static void
 process_extended(uint32_t id)
 {
@@ -1976,8 +2319,14 @@ sftp_server_main(int argc, char **argv, struct passwd *user_pw)
 			}
 			for (i = 0; handlers[i].handler != NULL; i++)
 				printf("%s\n", handlers[i].name);
-			for (i = 0; extended_handlers[i].handler != NULL; i++)
+			for (i = 0; extended_handlers[i].handler != NULL; i++) {
+				/* Consecutive handlers with the same name are treated as one 
+					 (check-file-[handle,name] are both controlled by check-file) */
+				if (i > 0 && strcmp(extended_handlers[i].name,
+				    extended_handlers[i - 1].name) == 0)
+					continue;
 				printf("%s\n", extended_handlers[i].name);
+			}
 			exit(0);
 			break;
 		case 'R':
