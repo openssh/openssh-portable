@@ -1,4 +1,4 @@
-/* $OpenBSD: auth.c,v 1.167 2026/11/25 21:16:32 djm Exp $ */
+/* $OpenBSD: auth.c,v 1.168 2026/12/05 01:02:15 sthen Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  *
@@ -274,7 +274,7 @@ auth_log(struct ssh *ssh, int authenticated, int partial,
 		return;
 
 	/* Raise logging level */
-	if (authenticated == 1 ||
+	if (authenticated == 1 || partial == 1 ||
 	    !authctxt->valid ||
 	    authctxt->failures >= options.max_authtries / 2 ||
 	    strcmp(method, "password") == 0)
