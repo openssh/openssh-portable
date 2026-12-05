@@ -1,4 +1,4 @@
-/* $OpenBSD: authfd.c,v 1.144 2026/06/29 08:57:06 djm Exp $ */
+/* $OpenBSD: authfd.c,v 1.145 2026/12/05 00:42:45 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -610,6 +610,8 @@ ssh_add_identity_constrained(int sock, struct sshkey *key,
 	case KEY_ED25519_CERT:
 	case KEY_MLDSA44_ED25519:
 	case KEY_MLDSA44_ED25519_CERT:
+	case KEY_MLDSA87_P384:
+	case KEY_MLDSA87_P384_CERT:
 	case KEY_ED25519_SK:
 	case KEY_ED25519_SK_CERT:
 		type = constrained ?

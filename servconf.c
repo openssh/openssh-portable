@@ -1,4 +1,4 @@
-/* $OpenBSD: servconf.c,v 1.463 2026/11/29 10:26:05 djm Exp $ */
+/* $OpenBSD: servconf.c,v 1.464 2026/12/05 00:42:45 djm Exp $ */
 /*
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
  *                    All rights reserved
@@ -334,6 +334,8 @@ fill_default_server_options(ServerOptions *options)
 		    _PATH_HOST_ED25519_KEY_FILE, 0);
 		servconf_add_hostkey("[default]", 0, options,
 		    _PATH_HOST_MLDSA44_ED25519_KEY_FILE, 0);
+		servconf_add_hostkey("[default]", 0, options,
+		    _PATH_HOST_MLDSA87_P384_KEY_FILE, 0);
 	}
 	/* No certificates by default */
 	if (options->num_ports == 0)

@@ -1,4 +1,4 @@
-/* $OpenBSD: authfile.c,v 1.152 2026/07/07 04:04:16 djm Exp $ */
+/* $OpenBSD: authfile.c,v 1.153 2026/12/05 00:42:45 djm Exp $ */
 /*
  * Copyright (c) 2000, 2013 Markus Friedl.  All rights reserved.
  *
@@ -328,6 +328,7 @@ sshkey_load_private_cert(int type, const char *filename, const char *passphrase,
 #endif /* WITH_OPENSSL */
 	case KEY_ED25519:
 	case KEY_MLDSA44_ED25519:
+	case KEY_MLDSA87_P384:
 	case KEY_UNSPEC:
 		break;
 	default:

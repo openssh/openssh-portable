@@ -1,4 +1,4 @@
-/* $OpenBSD: sshd-session.c,v 1.31 2026/11/29 05:24:41 djm Exp $ */
+/* $OpenBSD: sshd-session.c,v 1.32 2026/12/05 00:42:45 djm Exp $ */
 /*
  * SSH2 implementation:
  * Privilege Separation:
@@ -436,6 +436,7 @@ get_hostkey_by_type(int type, int nid, int need_private, struct ssh *ssh)
 		case KEY_ECDSA_SK_CERT:
 		case KEY_ED25519_SK_CERT:
 		case KEY_MLDSA44_ED25519_CERT:
+		case KEY_MLDSA87_P384_CERT:
 			key = sensitive_data.host_certificates[i];
 			break;
 		default:

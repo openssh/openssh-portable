@@ -1,4 +1,4 @@
-/* $OpenBSD: sshconnect.c,v 1.397 2026/11/29 10:28:24 djm Exp $ */
+/* $OpenBSD: sshconnect.c,v 1.398 2026/12/05 00:42:45 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1817,6 +1817,7 @@ show_other_keys(struct hostkeys *hostkeys, struct sshkey *key)
 		KEY_ECDSA,
 		KEY_ED25519,
 		KEY_MLDSA44_ED25519,
+		KEY_MLDSA87_P384,
 		-1
 	};
 	int i, ret = 0;

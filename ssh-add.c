@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-add.c,v 1.192 2026/10/29 22:53:23 djm Exp $ */
+/* $OpenBSD: ssh-add.c,v 1.193 2026/12/05 00:42:45 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -86,6 +86,9 @@ static char *default_files[] = {
 	_PATH_SSH_CLIENT_ID_ED25519,
 	_PATH_SSH_CLIENT_ID_ED25519_SK,
 	_PATH_SSH_CLIENT_ID_MLDSA44_ED25519,
+#ifdef WITH_OPENSSL
+	_PATH_SSH_CLIENT_ID_MLDSA87_P384,
+#endif /* WITH_OPENSSL */
 	NULL
 };
 

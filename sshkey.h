@@ -1,4 +1,4 @@
-/* $OpenBSD: sshkey.h,v 1.75 2026/09/16 00:31:27 djm Exp $ */
+/* $OpenBSD: sshkey.h,v 1.76 2026/12/05 00:42:45 djm Exp $ */
 
 /*
  * Copyright (c) 2000, 2001 Markus Friedl.  All rights reserved.
@@ -63,6 +63,8 @@ enum sshkey_types {
 	KEY_ED25519_SK_CERT,
 	KEY_MLDSA44_ED25519,
 	KEY_MLDSA44_ED25519_CERT,
+	KEY_MLDSA87_P384,
+	KEY_MLDSA87_P384_CERT,
 	KEY_UNSPEC
 };
 
@@ -123,6 +125,9 @@ struct sshkey {
 	/* KEY_MLDSA44_ED25519 */
 	u_char	*mldsa_ed25519_sk;
 	u_char	*mldsa_ed25519_pk;
+	/* KEY_MLDSA87_P384 */
+	u_char	*mldsa87_sk;
+	u_char	*mldsa87_pk;
 	/* KEY_ECDSA_SK and KEY_ED25519_SK */
 	char	*sk_application;
 	uint8_t	sk_flags;
@@ -299,6 +304,8 @@ int	sshkey_parse_pubkey_from_private_fileblob_type(struct sshbuf *blob,
 
 int sshkey_check_rsa_length(const struct sshkey *, int);
 int	ssh_rsa_hash_id_from_keyname(const char *);
+int ssh_mldsa_composite_m_prime(uint8_t **, size_t *,
+    const char *, const uint8_t *, size_t, const uint8_t *, size_t);
 const char *ssh_rsa_hash_alg_ident(int);
 int	ssh_rsa_encode_store_sig(int, const u_char *, size_t,
 	    u_char **, size_t *);
