@@ -1,4 +1,4 @@
-/* $OpenBSD: sshkey.c,v 1.170 2026/12/05 23:46:51 djm Exp $ */
+/* $OpenBSD: sshkey.c,v 1.171 2026/12/06 00:23:40 djm Exp $ */
 /*
  * Copyright (c) 2000, 2001 Markus Friedl.  All rights reserved.
  * Copyright (c) 2008 Alexander von Gernler.  All rights reserved.
@@ -104,10 +104,12 @@ extern const struct sshkey_impl sshkey_mldsa87_p384_cert_impl;
 # ifdef ENABLE_SK
 extern const struct sshkey_impl sshkey_ecdsa_sk_impl;
 extern const struct sshkey_impl sshkey_ecdsa_sk_cert_impl;
-extern const struct sshkey_impl sshkey_ecdsa_p384_sk_impl;
-extern const struct sshkey_impl sshkey_ecdsa_p384_sk_cert_impl;
 extern const struct sshkey_impl sshkey_ecdsa_sk_webauthn_impl;
 extern const struct sshkey_impl sshkey_ecdsa_sk_webauthn_cert_impl;
+extern const struct sshkey_impl sshkey_ecdsa_p384_sk_impl;
+extern const struct sshkey_impl sshkey_ecdsa_p384_sk_cert_impl;
+extern const struct sshkey_impl sshkey_ecdsa_p384_sk_webauthn_impl;
+extern const struct sshkey_impl sshkey_ecdsa_p384_sk_webauthn_cert_impl;
 # endif /* ENABLE_SK */
 extern const struct sshkey_impl sshkey_ecdsa_nistp256_impl;
 extern const struct sshkey_impl sshkey_ecdsa_nistp256_cert_impl;
@@ -148,10 +150,12 @@ const struct sshkey_impl * const keyimpls[] = {
 # ifdef ENABLE_SK
 	&sshkey_ecdsa_sk_impl,
 	&sshkey_ecdsa_sk_cert_impl,
-	&sshkey_ecdsa_p384_sk_impl,
-	&sshkey_ecdsa_p384_sk_cert_impl,
 	&sshkey_ecdsa_sk_webauthn_impl,
 	&sshkey_ecdsa_sk_webauthn_cert_impl,
+	&sshkey_ecdsa_p384_sk_impl,
+	&sshkey_ecdsa_p384_sk_cert_impl,
+	&sshkey_ecdsa_p384_sk_webauthn_impl,
+	&sshkey_ecdsa_p384_sk_webauthn_cert_impl,
 # endif /* ENABLE_SK */
 	&sshkey_rsa_impl,
 	&sshkey_rsa_cert_impl,
@@ -302,7 +306,7 @@ sshkey_ecdsa_nid_from_name(const char *name)
 int
 sshkey_match_keyname_to_sigalgs(const char *keyname, const char *sigalgs)
 {
-	int ktype;
+	int i, ktype;
 
 	if (sigalgs == NULL || *sigalgs == '\0' ||
 	    (ktype = sshkey_type_from_name(keyname)) == KEY_UNSPEC)
@@ -318,17 +322,15 @@ sshkey_match_keyname_to_sigalgs(const char *keyname, const char *sigalgs)
 		    sigalgs, 0) == 1 ||
 		    match_pattern_list("rsa-sha2-512-cert-v01@openssh.com",
 		    sigalgs, 0) == 1;
-	} else if (ktype == KEY_ECDSA_SK) {
-		return match_pattern_list("sk-ecdsa-sha2-nistp256@openssh.com",
-		    sigalgs, 0) == 1 || match_pattern_list(
-		    "webauthn-sk-ecdsa-sha2-nistp256@openssh.com",
-		    sigalgs, 0) == 1;
-	} else if (ktype == KEY_ECDSA_SK_CERT) {
-		return match_pattern_list(
-		    "sk-ecdsa-sha2-nistp256-cert-v01@openssh.com",
-		    sigalgs, 0) == 1 || match_pattern_list(
-		    "webauthn-sk-ecdsa-sha2-nistp256-cert-v01@openssh.com",
-		    sigalgs, 0) == 1;
+	} else if (sshkey_type_plain(ktype) == KEY_ECDSA_SK ||
+	    sshkey_type_plain(ktype) == KEY_ECDSA_P384_SK) {
+		/* Match both the native and WebAuthn names for this key type. */
+		for (i = 0; keyimpls[i] != NULL; i++) {
+			if (keyimpls[i]->type == ktype &&
+			    match_pattern_list(keyimpls[i]->name, sigalgs, 0) == 1)
+				return 1;
+		}
+		return 0;
 	} else
 		return match_pattern_list(keyname, sigalgs, 0) == 1;
 }

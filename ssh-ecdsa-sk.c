@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-ecdsa-sk.c,v 1.22 2026/12/05 23:46:51 djm Exp $ */
+/* $OpenBSD: ssh-ecdsa-sk.c,v 1.23 2026/12/06 00:23:40 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2010 Damien Miller.  All rights reserved.
@@ -231,6 +231,7 @@ ssh_ecdsa_sk_verify(const struct sshkey *key,
 	u_char *sigb = NULL, *cp;
 	int plain_type, is_webauthn = 0, ret = SSH_ERR_INTERNAL_ERROR, len = 0;
 	const EVP_MD *evpmd;
+	const char *webauthn_alg, *webauthn_cert_alg;
 	struct sshbuf *b = NULL, *sigbuf = NULL, *original_signed = NULL;
 	struct sshbuf *webauthn_wrapper = NULL, *webauthn_exts = NULL;
 	char *ktype = NULL, *webauthn_origin = NULL;
@@ -250,11 +251,17 @@ ssh_ecdsa_sk_verify(const struct sshkey *key,
 		if (key->ecdsa_nid != NID_X9_62_prime256v1)
 			return SSH_ERR_INTERNAL_ERROR;
 		evpmd = EVP_sha256();
+		webauthn_alg = "webauthn-sk-ecdsa-sha2-nistp256@openssh.com";
+		webauthn_cert_alg =
+		    "webauthn-sk-ecdsa-sha2-nistp256-cert-v01@openssh.com";
 		break;
 	case KEY_ECDSA_P384_SK:
 		if (key->ecdsa_nid != NID_secp384r1)
 			return SSH_ERR_INTERNAL_ERROR;
 		evpmd = EVP_sha384();
+		webauthn_alg = "webauthn-sk-ecdsa-sha2-nistp384@openssh.com";
+		webauthn_cert_alg =
+		    "webauthn-sk-ecdsa-sha2-nistp384-cert-v01@openssh.com";
 		break;
 	default:
 		return SSH_ERR_INVALID_ARGUMENT;
@@ -271,10 +278,8 @@ ssh_ecdsa_sk_verify(const struct sshkey *key,
 		ret = SSH_ERR_INVALID_FORMAT;
 		goto out;
 	}
-	if (plain_type == KEY_ECDSA_SK &&
-	    (strcmp(ktype, "webauthn-sk-ecdsa-sha2-nistp256@openssh.com") == 0 ||
-	    strcmp(ktype,
-	    "webauthn-sk-ecdsa-sha2-nistp256-cert-v01@openssh.com") == 0))
+	if (strcmp(ktype, webauthn_alg) == 0 ||
+	    strcmp(ktype, webauthn_cert_alg) == 0)
 		is_webauthn = 1;
 	else if (strcmp(ktype, sshkey_ssh_name_plain(key)) != 0) {
 		ret = SSH_ERR_INVALID_FORMAT;
@@ -522,6 +527,30 @@ const struct sshkey_impl sshkey_ecdsa_p384_sk_cert_impl = {
 	/* .nid = */		NID_secp384r1,
 	/* .cert = */		1,
 	/* .sigonly = */	0,
+	/* .keybits = */	384,
+	/* .funcs = */		&sshkey_ecdsa_sk_funcs,
+};
+
+const struct sshkey_impl sshkey_ecdsa_p384_sk_webauthn_impl = {
+	/* .name = */		"webauthn-sk-ecdsa-sha2-nistp384@openssh.com",
+	/* .shortname = */	"ECDSA384-SK",
+	/* .sigalg = */		NULL,
+	/* .type = */		KEY_ECDSA_P384_SK,
+	/* .nid = */		NID_secp384r1,
+	/* .cert = */		0,
+	/* .sigonly = */	1,
+	/* .keybits = */	384,
+	/* .funcs = */		&sshkey_ecdsa_sk_funcs,
+};
+
+const struct sshkey_impl sshkey_ecdsa_p384_sk_webauthn_cert_impl = {
+	/* .name = */		"webauthn-sk-ecdsa-sha2-nistp384-cert-v01@openssh.com",
+	/* .shortname = */	"ECDSA384-SK-CERT",
+	/* .sigalg = */		"webauthn-sk-ecdsa-sha2-nistp384@openssh.com",
+	/* .type = */		KEY_ECDSA_P384_SK_CERT,
+	/* .nid = */		NID_secp384r1,
+	/* .cert = */		1,
+	/* .sigonly = */	1,
 	/* .keybits = */	384,
 	/* .funcs = */		&sshkey_ecdsa_sk_funcs,
 };

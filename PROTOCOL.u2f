@@ -235,13 +235,18 @@ webauthn signatures
 The W3C/FIDO webauthn[1] standard defines a mechanism for a web browser to
 interact with FIDO authentication tokens. This standard builds upon the
 FIDO standards, but requires different signature contents to raw FIDO
-messages. OpenSSH supports ECDSA/p256 webauthn signatures through the
-"webauthn-sk-ecdsa-sha2-nistp256@openssh.com" signature algorithm.
+messages. OpenSSH supports ECDSA/p256 and ECDSA/p384 webauthn signatures
+through the following algorithms:
 
-The wire encoding for a webauthn-sk-ecdsa-sha2-nistp256@openssh.com
-signature is similar to the sk-ecdsa-sha2-nistp256@openssh.com format:
+	webauthn-sk-ecdsa-sha2-nistp256@openssh.com
+	webauthn-sk-ecdsa-sha2-nistp256-cert-v01@openssh.com
+	webauthn-sk-ecdsa-sha2-nistp384@openssh.com
+	webauthn-sk-ecdsa-sha2-nistp384-cert-v01@openssh.com
 
-	string		"webauthn-sk-ecdsa-sha2-nistp256@openssh.com"
+The wire encoding for these signatures is similar to the corresponding
+sk-ecdsa-sha2 signature format:
+
+	string		signature algorithm
 	string		ecdsa_signature
 	byte		flags
 	uint32		counter
@@ -252,6 +257,10 @@ signature is similar to the sk-ecdsa-sha2-nistp256@openssh.com format:
 Where "origin" is the HTTP origin making the signature, "clientData" is
 the JSON-like structure signed by the browser and "extensions" are any
 extensions used in making the signature.
+
+Both curves use SHA-256 for the relying party ID and clientData hashes.
+The ECDSA signature over the authenticator data and clientData hash
+uses SHA-256 for P-256 and SHA-384 for P-384.
 
 [1] https://www.w3.org/TR/webauthn-2/
 
@@ -316,4 +325,4 @@ In OpenSSH, the middleware will be invoked by using a similar mechanism to
 ssh-pkcs11-helper to provide address-space containment of the
 middleware from ssh-agent.
 
-$OpenBSD: PROTOCOL.u2f,v 1.27 2026/12/05 23:46:51 djm Exp $
+$OpenBSD: PROTOCOL.u2f,v 1.28 2026/12/06 00:23:40 djm Exp $
