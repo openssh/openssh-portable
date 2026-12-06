@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-sk.c,v 1.43 2026/12/05 23:46:51 djm Exp $ */
+/* $OpenBSD: ssh-sk.c,v 1.44 2026/12/06 01:24:14 djm Exp $ */
 /*
  * Copyright (c) 2019 Google LLC
  *
@@ -207,7 +207,7 @@ sshsk_ecdsa_assemble(int alg, struct sk_enroll_response *resp,
 	*keyp = NULL;
 	switch (alg) {
 	case SSH_SK_ECDSA:
-		type = KEY_ECDSA_SK;
+		type = KEY_ECDSA_P256_SK;
 		nid = NID_X9_62_prime256v1;
 		break;
 	case SSH_SK_ECDSA_P384:
@@ -510,7 +510,7 @@ sshsk_enroll(int type, const char *provider_path, const char *device,
 
 	switch (type) {
 #ifdef WITH_OPENSSL
-	case KEY_ECDSA_SK:
+	case KEY_ECDSA_P256_SK:
 		alg = SSH_SK_ECDSA;
 		break;
 	case KEY_ECDSA_P384_SK:
@@ -679,7 +679,7 @@ sshsk_sign(const char *provider_path, struct sshkey *key,
 	type = sshkey_type_plain(key->type);
 	switch (type) {
 #ifdef WITH_OPENSSL
-	case KEY_ECDSA_SK:
+	case KEY_ECDSA_P256_SK:
 		alg = SSH_SK_ECDSA;
 		break;
 	case KEY_ECDSA_P384_SK:
@@ -726,7 +726,7 @@ sshsk_sign(const char *provider_path, struct sshkey *key,
 	}
 	switch (type) {
 #ifdef WITH_OPENSSL
-	case KEY_ECDSA_SK:
+	case KEY_ECDSA_P256_SK:
 	case KEY_ECDSA_P384_SK:
 		if ((r = sshsk_ecdsa_sig(resp, sig)) != 0)
 			goto out;

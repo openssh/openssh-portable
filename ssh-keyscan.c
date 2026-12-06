@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keyscan.c,v 1.179 2026/12/05 23:46:51 djm Exp $ */
+/* $OpenBSD: ssh-keyscan.c,v 1.180 2026/12/06 01:24:14 djm Exp $ */
 /*
  * Copyright 1995, 1996 by David Mazieres <dm@lcs.mit.edu>.
  *
@@ -840,7 +840,7 @@ main(int argc, char **argv)
 				case KEY_ED25519_SK:
 					get_keytypes |= KT_ED25519_SK;
 					break;
-				case KEY_ECDSA_SK:
+				case KEY_ECDSA_P256_SK:
 					get_keytypes |= KT_ECDSA_SK;
 					break;
 				case KEY_ECDSA_P384_SK:

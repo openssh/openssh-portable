@@ -1,4 +1,4 @@
-/* $OpenBSD: sshd.c,v 1.639 2026/12/05 23:46:51 djm Exp $ */
+/* $OpenBSD: sshd.c,v 1.640 2026/12/06 01:24:14 djm Exp $ */
 /*
  * Copyright (c) 2000, 2001, 2002 Markus Friedl.  All rights reserved.
  * Copyright (c) 2002 Niels Provos.  All rights reserved.
@@ -1735,7 +1735,7 @@ main(int ac, char **av)
 		case KEY_ED25519:
 		case KEY_MLDSA44_ED25519:
 		case KEY_MLDSA87_P384:
-		case KEY_ECDSA_SK:
+		case KEY_ECDSA_P256_SK:
 		case KEY_ECDSA_P384_SK:
 		case KEY_ED25519_SK:
 			if (have_agent || key != NULL)

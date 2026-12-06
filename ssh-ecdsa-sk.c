@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-ecdsa-sk.c,v 1.23 2026/12/06 00:23:40 djm Exp $ */
+/* $OpenBSD: ssh-ecdsa-sk.c,v 1.24 2026/12/06 01:24:14 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2010 Damien Miller.  All rights reserved.
@@ -247,7 +247,7 @@ ssh_ecdsa_sk_verify(const struct sshkey *key,
 
 	plain_type = sshkey_type_plain(key->type);
 	switch (plain_type) {
-	case KEY_ECDSA_SK:
+	case KEY_ECDSA_P256_SK:
 		if (key->ecdsa_nid != NID_X9_62_prime256v1)
 			return SSH_ERR_INTERNAL_ERROR;
 		evpmd = EVP_sha256();
@@ -463,7 +463,7 @@ const struct sshkey_impl sshkey_ecdsa_sk_impl = {
 	/* .name = */		"sk-ecdsa-sha2-nistp256@openssh.com",
 	/* .shortname = */	"ECDSA-SK",
 	/* .sigalg = */		NULL,
-	/* .type = */		KEY_ECDSA_SK,
+	/* .type = */		KEY_ECDSA_P256_SK,
 	/* .nid = */		NID_X9_62_prime256v1,
 	/* .cert = */		0,
 	/* .sigonly = */	0,
@@ -475,7 +475,7 @@ const struct sshkey_impl sshkey_ecdsa_sk_cert_impl = {
 	/* .name = */		"sk-ecdsa-sha2-nistp256-cert-v01@openssh.com",
 	/* .shortname = */	"ECDSA-SK-CERT",
 	/* .sigalg = */		NULL,
-	/* .type = */		KEY_ECDSA_SK_CERT,
+	/* .type = */		KEY_ECDSA_P256_SK_CERT,
 	/* .nid = */		NID_X9_62_prime256v1,
 	/* .cert = */		1,
 	/* .sigonly = */	0,
@@ -487,7 +487,7 @@ const struct sshkey_impl sshkey_ecdsa_sk_webauthn_impl = {
 	/* .name = */		"webauthn-sk-ecdsa-sha2-nistp256@openssh.com",
 	/* .shortname = */	"ECDSA-SK",
 	/* .sigalg = */		NULL,
-	/* .type = */		KEY_ECDSA_SK,
+	/* .type = */		KEY_ECDSA_P256_SK,
 	/* .nid = */		NID_X9_62_prime256v1,
 	/* .cert = */		0,
 	/* .sigonly = */	1,
@@ -499,7 +499,7 @@ const struct sshkey_impl sshkey_ecdsa_sk_webauthn_cert_impl = {
 	/* .name = */		"webauthn-sk-ecdsa-sha2-nistp256-cert-v01@openssh.com",
 	/* .shortname = */	"ECDSA-SK-CERT",
 	/* .sigalg = */		NULL,
-	/* .type = */		KEY_ECDSA_SK_CERT,
+	/* .type = */		KEY_ECDSA_P256_SK_CERT,
 	/* .nid = */		NID_X9_62_prime256v1,
 	/* .cert = */		1,
 	/* .sigonly = */	1,

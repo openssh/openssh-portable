@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.516 2026/12/06 00:06:07 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.517 2026/12/06 01:24:14 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -253,8 +253,8 @@ ask_filename(struct passwd *pw, const char *prompt)
 		case KEY_ECDSA:
 			name = _PATH_SSH_CLIENT_ID_ECDSA;
 			break;
-		case KEY_ECDSA_SK_CERT:
-		case KEY_ECDSA_SK:
+		case KEY_ECDSA_P256_SK_CERT:
+		case KEY_ECDSA_P256_SK:
 			name = _PATH_SSH_CLIENT_ID_ECDSA_SK;
 			break;
 		case KEY_ECDSA_P384_SK_CERT:
@@ -3352,7 +3352,7 @@ do_download_sk(const char *skprovider, const char *device)
 
 		key = srks[i]->key;
 		switch (key->type) {
-		case KEY_ECDSA_SK:
+		case KEY_ECDSA_P256_SK:
 			ktype = "ecdsa_sk";
 			break;
 		case KEY_ECDSA_P384_SK:
@@ -4017,7 +4017,7 @@ main(int argc, char **argv)
 		printf("Generating public/private %s key pair.\n",
 		    key_type_name);
 	switch (type) {
-	case KEY_ECDSA_SK:
+	case KEY_ECDSA_P256_SK:
 	case KEY_ECDSA_P384_SK:
 	case KEY_ED25519_SK:
 		for (i = 0; i < nopts; i++) {
