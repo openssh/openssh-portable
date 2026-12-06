@@ -1,4 +1,4 @@
-/* 	$OpenBSD: test_sshkey.c,v 1.37 2026/12/05 23:47:47 djm Exp $ */
+/* 	$OpenBSD: test_sshkey.c,v 1.38 2026/12/06 00:10:07 djm Exp $ */
 /*
  * Regress test for sshkey.h key management API
  *
