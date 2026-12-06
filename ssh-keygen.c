@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.515 2026/12/05 23:46:51 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.516 2026/12/06 00:06:07 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -648,16 +648,14 @@ do_convert_from_ssh2(struct passwd *pw, struct sshkey **k, int *private)
 {
 	int r, blen, escaped = 0;
 	u_int len;
-	char line[1024];
-	struct sshbuf *buf;
-	char encoded[8096];
+	char line[1024], *encoded;
+	struct sshbuf *buf, *b64;
 	FILE *fp;
 
-	if ((buf = sshbuf_new()) == NULL)
+	if ((buf = sshbuf_new()) == NULL || (b64 = sshbuf_new()) == NULL)
 		fatal("sshbuf_new failed");
 	if ((fp = fopen(identity_file, "r")) == NULL)
 		fatal("%s: %s: %s", __progname, identity_file, strerror(errno));
-	encoded[0] = '\0';
 	while ((blen = get_line(fp, line, sizeof(line))) != -1) {
 		if (blen > 0 && line[blen - 1] == '\\')
 			escaped++;
@@ -676,8 +674,12 @@ do_convert_from_ssh2(struct passwd *pw, struct sshkey **k, int *private)
 			/* fprintf(stderr, "escaped: %s", line); */
 			continue;
 		}
-		strlcat(encoded, line, sizeof(encoded));
+		if ((r = sshbuf_put(b64, line, strlen(line))) != 0)
+			fatal_fr(r, "sshbuf_put");
 	}
+	if ((encoded = sshbuf_dup_string(b64)) == NULL)
+		fatal_f("sshbuf_dup_string failed");
+	sshbuf_free(b64);
 	len = strlen(encoded);
 	if (((len % 4) == 3) &&
 	    (encoded[len-1] == '=') &&
@@ -686,6 +688,7 @@ do_convert_from_ssh2(struct passwd *pw, struct sshkey **k, int *private)
 		encoded[len-3] = '\0';
 	if ((r = sshbuf_b64tod(buf, encoded)) != 0)
 		fatal_fr(r, "base64 decode");
+	freezero(encoded, len);
 	if (*private) {
 		if ((*k = do_convert_private_ssh2(buf)) == NULL)
 			fatal_f("private key conversion failed");
