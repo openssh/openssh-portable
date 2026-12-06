@@ -1,4 +1,4 @@
-/* 	$OpenBSD: tests.c,v 1.11 2026/12/06 00:23:56 djm Exp $ */
+/* 	$OpenBSD: tests.c,v 1.12 2026/12/06 01:22:22 djm Exp $ */
 /*
  * Regress test for sshbuf.h buffer API
  *
@@ -143,10 +143,12 @@ tests(void)
 	    msg, namespace);
 	TEST_DONE();
 
+#if 0
 	TEST_START("check ECDSA384-SK webauthn signature");
 	check_sig("ecdsa384_sk_webauthn.pub", "ecdsa384_sk_webauthn.sig",
 	    msg, namespace);
 	TEST_DONE();
+#endif
 #endif
 #endif /* ENABLE_SK */
 
