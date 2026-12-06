@@ -27,6 +27,13 @@ Lots of debugging is printed along the way.
 <td><b>Username:</b></td>
 <td><input id="username" type="text" size="20" name="user" value="test" /></td>
 </tr>
+<tr>
+<td><label for="algorithm"><b>Algorithm:</b></label></td>
+<td><select id="algorithm" name="algorithm">
+<option value="-7">ES256 (P-256)</option>
+<option value="-35">ES384 (P-384)</option>
+</select></td>
+</tr>
 <tr><td></td><td><input id="assertsubmit" type="submit" value="submit" /></td></tr>
 </table>
 </form>
@@ -145,11 +152,6 @@ CBORDecode.prototype.decodeInteger = function(len) {
 	}
 }
 
-CBORDecode.prototype.decodeNegint = function(len) {
-	let r = -(this.decodeInteger(len) + 1)
-	return r
-}
-
 CBORDecode.prototype.decodeByteString = function(len) {
 	let r = this.buf.slice(this.offset, this.offset + len)
 	this.offset += len
@@ -204,10 +206,10 @@ CBORDecode.prototype.decodeInternal = function(level) {
 	// console.log("decode level " + level.toString() + " type " + t.toString() + " len " + l.toString())
 	switch (t) {
 		case 0:
-			r = this.decodeInteger(l)
+			r = l
 			break
 		case 1:
-			r = this.decodeNegint(l)
+			r = -(l + 1)
 			break
 		case 2:
 			r = this.decodeByteString(l)
@@ -222,7 +224,7 @@ CBORDecode.prototype.decodeInternal = function(level) {
 			r = this.decodeMap(l, level + 1)
 			break
 		case 6:
-			console.log("XXX ignored semantic tag " + this.decodeInteger(l).toString())
+			console.log("XXX ignored semantic tag " + l.toString())
 			break;
 		case 7:
 			r = this.decodePrimitive(l)
@@ -325,6 +327,11 @@ SSHMSG.prototype.putECPoint = function(x, y) {
 // ------------------------------------------------------------------
 // webauthn to SSH glue - djm@openbsd.org 20200408
 
+const algorithms = {
+	[-7]: {curve: "nistp256", coseCurve: 1, coordinateLength: 32},
+	[-35]: {curve: "nistp384", coseCurve: 2, coordinateLength: 48},
+}
+
 function error(msg, ...args) {
 	document.getElementById("error").innerText = msg
 	console.log(msg)
@@ -353,14 +360,14 @@ function hexdump(buf) {
 function enrollform_submit(event) {
 	event.preventDefault();
 	console.log("submitted")
-	username = event.target.elements.username.value
+	const username = event.target.elements.username.value
 	if (username === "") {
 		error("no username specified")
 		return false
 	}
-	enrollStart(username)
+	enrollStart(username, Number(event.target.elements.algorithm.value))
 }
-function enrollStart(username) {
+function enrollStart(username, algorithm) {
 	let challenge = new Uint8Array(32)
 	window.crypto.getRandomValues(challenge)
 	let userid = new Uint8Array(8)
@@ -384,21 +391,20 @@ function enrollStart(username) {
 			authenticatorAttachment: "cross-platform",
 			userVerification: "discouraged",
 		},
-		pubKeyCredParams: [{alg: -7, type: "public-key"}], // ES256
+		pubKeyCredParams: [{alg: algorithm, type: "public-key"}],
 		timeout: 30 * 1000,
 	};
 	console.dir(pkopts)
-	window.enrollOpts = pkopts
 	let credpromise = navigator.credentials.create({ publicKey: pkopts });
-	credpromise.then(enrollSuccess, enrollFailure)
+	credpromise.then(result => enrollSuccess(result, pkopts))
+	    .catch(enrollFailure)
 }
 function enrollFailure(result) {
 	error("Enroll failed", result)
 }
-function enrollSuccess(result) {
+function enrollSuccess(result, opts) {
 	console.log("Enroll succeeded")
 	console.dir(result)
-	window.enrollResult = result
 	document.getElementById("enrollresult").style.visibility = "visible"
 
 	// Show the clientData
@@ -426,23 +432,29 @@ function enrollSuccess(result) {
 	document.getElementById("enrollresultauthdata").innerText = JSON.stringify(authData)
 
 	// Reformat the pubkey as a SSH key for easy verification
-	window.rawKey = reformatPubkey(authData.attestedCredentialData.credentialPublicKey, window.enrollOpts.rp.id)
+	const pk = authData.attestedCredentialData.credentialPublicKey
+	const algorithm = opts.pubKeyCredParams[0].alg
+	const {curve} = algorithms[algorithm]
+	const keyType = "sk-ecdsa-sha2-" + curve + "@openssh.com"
+	const rawKey = reformatPubkey(pk, opts.rp.id, algorithm, keyType)
 	console.log("SSH pubkey blob")
-	console.dir(window.rawKey)
-	document.getElementById("enrollresultpkblob").innerText = hexdump(window.rawKey)
-	let pk64 = btoa(String.fromCharCode(...new Uint8Array(window.rawKey)));
-	let pk = "sk-ecdsa-sha2-nistp256@openssh.com " + pk64
-	document.getElementById("enrollresultpk").innerText = pk
+	console.dir(rawKey)
+	document.getElementById("enrollresultpkblob").innerText = hexdump(rawKey)
+	let pk64 = btoa(String.fromCharCode(...new Uint8Array(rawKey)));
+	document.getElementById("enrollresultpk").innerText = keyType + " " + pk64
 
 	// Format a private key too.
-	flags = 0x01 // SSH_SK_USER_PRESENCE_REQD
-	window.rawPrivkey = reformatPrivkey(authData.attestedCredentialData.credentialPublicKey, window.enrollOpts.rp.id, result.rawId, flags)
-	let privkeyFileBlob = privkeyFile(window.rawKey, window.rawPrivkey, window.enrollOpts.user.name, window.enrollOpts.rp.id)
+	const flags = 0x01 // SSH_SK_USER_PRESENCE_REQD
+	const rawPrivkey = reformatPrivkey(rawKey, result.rawId, flags)
+	let privkeyFileBlob = privkeyFile(rawKey, rawPrivkey, opts.user.name, opts.rp.id)
 	let privk64 = btoa(String.fromCharCode(...new Uint8Array(privkeyFileBlob)));
 	let privkey = "-----BEGIN OPENSSH PRIVATE KEY-----\n" + wrapString(privk64, 70) + "-----END OPENSSH PRIVATE KEY-----\n"
 	document.getElementById("enrollresultprivkey").innerText = privkey
 
 	// Success: show the assertion form.
+	window.enrollResult = result
+	window.rawKey = rawKey
+	window.enrollKeyType = keyType
 	document.getElementById("assertsection").style.visibility = "visible"
 }
 
@@ -489,40 +501,38 @@ function wrapString(s, l) {
 	return ret
 }
 
-function checkPubkey(pk) {
+function checkPubkey(pk, algorithm) {
+	const {curve, coseCurve, coordinateLength} = algorithms[algorithm]
 	// pk is in COSE format. We only care about a tiny subset.
 	if (pk[1] != 2) {
 		console.dir(pk)
 		throw new Error("pubkey is not EC")
 	}
-	if (pk[-1] != 1) {
-		throw new Error("pubkey is not in P256")
+	if (pk[-1] != coseCurve) {
+		throw new Error("pubkey is not in " + curve)
 	}
-	if (pk[3] != -7) {
-		throw new Error("pubkey is not ES256")
+	if (pk[3] != algorithm) {
+		throw new Error("pubkey does not use the selected COSE algorithm")
 	}
-	if (pk[-2].byteLength != 32 || pk[-3].byteLength != 32) {
+	if (pk[-2].byteLength != coordinateLength ||
+	    pk[-3].byteLength != coordinateLength) {
 		throw new Error("pubkey EC coords have bad length")
 	}
 }
 
-function reformatPubkey(pk, rpid) {
-	checkPubkey(pk)
+function reformatPubkey(pk, rpid, algorithm, keyType) {
+	checkPubkey(pk, algorithm)
 	let msg = new SSHMSG()
-	msg.putString("sk-ecdsa-sha2-nistp256@openssh.com")	// Key type
-	msg.putString("nistp256")				// Key curve
+	msg.putString(keyType)					// Key type
+	msg.putString(algorithms[algorithm].curve)		// Key curve
 	msg.putECPoint(pk[-2], pk[-3])				// EC key
 	msg.putString(rpid)					// RP ID
 	return msg.serialise()
 }
 
-function reformatPrivkey(pk, rpid, kh, flags) {
-	checkPubkey(pk)
+function reformatPrivkey(pub, kh, flags) {
 	let msg = new SSHMSG()
-	msg.putString("sk-ecdsa-sha2-nistp256@openssh.com")	// Key type
-	msg.putString("nistp256")				// Key curve
-	msg.putECPoint(pk[-2], pk[-3])				// EC key
-	msg.putString(rpid)					// RP ID
+	msg.put(pub)						// Public fields
 	msg.putU8(flags)					// flags
 	msg.putBytes(kh)					// handle
 	msg.putString("")					// reserved
@@ -588,6 +598,7 @@ async function assertform_submit(event) {
 }
 
 function assertStart(message) {
+	const {rawKey, enrollKeyType} = window
 	let assertReqOpts = {
 		challenge: message,
 		rpId: window.location.host,
@@ -604,7 +615,8 @@ function assertStart(message) {
 	let assertpromise = navigator.credentials.get({
 		publicKey: assertReqOpts
 	});
-	assertpromise.then(assertSuccess, assertFailure)
+	assertpromise.then(result => assertSuccess(result, rawKey, enrollKeyType))
+	    .catch(assertFailure)
 }
 function assertFailure(result) {
 	error("Assertion failed", result)
@@ -624,7 +636,7 @@ function linewrap(s) {
 	}
 	return ret + "\n"
 }
-function assertSuccess(result) {
+function assertSuccess(result, rawKey, keyType) {
 	console.log("Assertion succeeded")
 	console.dir(result)
 	window.assertResult = result
@@ -644,7 +656,7 @@ function assertSuccess(result) {
 	document.getElementById("assertresultauthdata").innerText = JSON.stringify(authData)
 
 	// Parse and reformat the signature to an SSH style signature.
-	let sshsig = reformatSignature(result.response.signature, clientData, authData)
+	let sshsig = reformatSignature(result.response.signature, clientData, authData, rawKey, keyType)
 	document.getElementById("assertresultsshsigraw").innerText = hexdump(sshsig)
 	let sig64 = btoa(String.fromCharCode(...new Uint8Array(sshsig)));
 	if (window.assertSignRaw) {
@@ -656,7 +668,7 @@ function assertSuccess(result) {
 	}
 }
 
-function reformatSignature(sig, clientData, authData) {
+function reformatSignature(sig, clientData, authData, rawKey, keyType) {
 	if (sig.byteLength < 2) {
 		throw new Error("signature is too short")
 	}
@@ -714,7 +726,7 @@ function reformatSignature(sig, clientData, authData) {
 	innersig.putBytes(s)
 
 	let rawsshsig = new SSHMSG()
-	rawsshsig.putString("webauthn-sk-ecdsa-sha2-nistp256@openssh.com")
+	rawsshsig.putString("webauthn-" + keyType)
 	rawsshsig.putSSHMSG(innersig)
 	rawsshsig.putU8(authData.flags)
 	rawsshsig.putU32(authData.signCount)
@@ -734,7 +746,7 @@ function reformatSignature(sig, clientData, authData) {
 	let sshsig = new SSHMSG()
 	sshsig.put(enc.encode("SSHSIG"))
 	sshsig.putU32(0x01) // Signature version.
-	sshsig.putBytes(window.rawKey)
+	sshsig.putBytes(rawKey)
 	sshsig.putString(window.sigNamespace)
 	sshsig.putU32(0) // Reserved string
 	sshsig.putString(window.sigHashAlg)

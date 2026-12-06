@@ -1,4 +1,4 @@
-/* 	$OpenBSD: test_sshkey.c,v 1.38 2026/12/06 00:10:07 djm Exp $ */
+/* 	$OpenBSD: test_sshkey.c,v 1.39 2026/12/06 00:23:56 djm Exp $ */
 /*
  * Regress test for sshkey.h key management API
  *
@@ -823,10 +823,19 @@ sshkey_tests(void)
 	    "sk-ecdsa-sha2-nistp256@openssh.com"), 0);
 	ASSERT_INT_EQ(sshkey_match_keyname_to_sigalgs(
 	    "sk-ecdsa-sha2-nistp384@openssh.com",
+	    "webauthn-sk-ecdsa-sha2-nistp384@openssh.com"), 1);
+	ASSERT_INT_EQ(sshkey_match_keyname_to_sigalgs(
+	    "sk-ecdsa-sha2-nistp384-cert-v01@openssh.com",
+	    "webauthn-sk-ecdsa-sha2-nistp384-cert-v01@openssh.com"), 1);
+	ASSERT_INT_EQ(sshkey_match_keyname_to_sigalgs(
+	    "sk-ecdsa-sha2-nistp384-cert-v01@openssh.com",
 	    "webauthn-sk-ecdsa-sha2-nistp384@openssh.com"), 0);
+	ASSERT_STRING_EQ(sshkey_sigalg_by_name(
+	    "webauthn-sk-ecdsa-sha2-nistp384-cert-v01@openssh.com"),
+	    "webauthn-sk-ecdsa-sha2-nistp384@openssh.com");
 	TEST_DONE();
 
-	TEST_START("ECDSA384-SK verify rejects wrong algorithm and webauthn");
+	TEST_START("ECDSA384-SK verify rejects wrong algorithm");
 	ASSERT_INT_EQ(sshkey_load_public(test_data_file("ecdsa384_sk1.pub"),
 	    &k1, NULL), 0);
 	ASSERT_INT_EQ(sshkey_load_public(test_data_file("ecdsa_sk1.pub"),
@@ -837,7 +846,7 @@ sshkey_tests(void)
 		const char * const bad_p384[] = {
 			"sk-ecdsa-sha2-nistp256@openssh.com",
 			"webauthn-sk-ecdsa-sha2-nistp256@openssh.com",
-			"webauthn-sk-ecdsa-sha2-nistp384@openssh.com",
+			"webauthn-sk-ecdsa-sha2-nistp256-cert-v01@openssh.com",
 		};
 		size_t i;
 
