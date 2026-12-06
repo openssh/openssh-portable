@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-verify-attestation.c,v 1.5 2026/12/05 23:47:47 djm Exp $ */
+/* $OpenBSD: ssh-verify-attestation.c,v 1.6 2026/12/06 01:24:14 djm Exp $ */
 /*
  * Copyright (c) 2022-2024 Damien Miller
  *
@@ -320,7 +320,7 @@ static int
 cred_matches_key(const fido_cred_t *cred, const struct sshkey *k)
 {
 	switch (sshkey_type_plain(k->type)) {
-	case KEY_ECDSA_SK:
+	case KEY_ECDSA_P256_SK:
 		switch (k->ecdsa_nid) {
 		case NID_X9_62_prime256v1:
 			return cred_matches_key_ecdsa(cred, k);
@@ -407,7 +407,7 @@ main(int argc, char **argv)
 		fatal("fido_cred_new failed");
 
 	switch (sshkey_type_plain(k->type)) {
-	case KEY_ECDSA_SK:
+	case KEY_ECDSA_P256_SK:
 		switch (k->ecdsa_nid) {
 		case NID_X9_62_prime256v1:
 			credtype = COSE_ES256;

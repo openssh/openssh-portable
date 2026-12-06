@@ -1,4 +1,4 @@
-/* 	$OpenBSD: test_file.c,v 1.16 2026/12/05 23:47:47 djm Exp $ */
+/* 	$OpenBSD: test_file.c,v 1.17 2026/12/06 01:24:14 djm Exp $ */
 /*
  * Regress test for sshkey.h key management API
  *
@@ -529,7 +529,7 @@ sshkey_file_tests(void)
 	ASSERT_INT_EQ(sshkey_parse_private_fileblob(buf, "", &k1, NULL), 0);
 	sshbuf_free(buf);
 	ASSERT_PTR_NE(k1, NULL);
-	ASSERT_INT_EQ(k1->type, KEY_ECDSA_SK);
+	ASSERT_INT_EQ(k1->type, KEY_ECDSA_P256_SK);
 	TEST_DONE();
 
 	TEST_START("parse ECDSA-SK from private w/ passphrase");
@@ -553,7 +553,7 @@ sshkey_file_tests(void)
 	TEST_START("load ECDSA-SK cert");
 	ASSERT_INT_EQ(sshkey_load_cert(test_data_file("ecdsa_sk1"), &k2), 0);
 	ASSERT_PTR_NE(k2, NULL);
-	ASSERT_INT_EQ(k2->type, KEY_ECDSA_SK_CERT);
+	ASSERT_INT_EQ(k2->type, KEY_ECDSA_P256_SK_CERT);
 	ASSERT_INT_EQ(sshkey_equal(k1, k2), 0);
 	ASSERT_INT_EQ(sshkey_equal_public(k1, k2), 1);
 	TEST_DONE();
