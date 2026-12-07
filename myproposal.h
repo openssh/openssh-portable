@@ -1,4 +1,4 @@
-/* $OpenBSD: myproposal.h,v 1.87 2026/12/06 00:23:40 djm Exp $ */
+/* $OpenBSD: myproposal.h,v 1.88 2026/12/07 09:01:10 djm Exp $ */
 
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
@@ -42,6 +42,7 @@
 
 #define	KEX_DEFAULT_PK_ALG	\
 	"ssh-mldsa44-ed25519-cert," \
+	"ssh-mldsa87-p384-cert," \
 	"ecdsa-sha2-nistp384-cert-v01@openssh.com," \
 	"ssh-ed25519-cert-v01@openssh.com," \
 	"ecdsa-sha2-nistp256-cert-v01@openssh.com," \
@@ -54,6 +55,7 @@
 	"rsa-sha2-512-cert-v01@openssh.com," \
 	"rsa-sha2-256-cert-v01@openssh.com," \
 	"ssh-mldsa44-ed25519," \
+	"ssh-mldsa87-p384," \
 	"ecdsa-sha2-nistp384," \
 	"ssh-ed25519," \
 	"ecdsa-sha2-nistp256," \
