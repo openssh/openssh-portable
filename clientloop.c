@@ -1,4 +1,4 @@
-/* $OpenBSD: clientloop.c,v 1.436 2026/12/06 04:48:42 sthen Exp $ */
+/* $OpenBSD: clientloop.c,v 1.437 2026/12/09 09:35:16 job Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -2621,7 +2621,7 @@ client_input_hostkeys(struct ssh *ssh)
 
 	debug3_f("%zu server keys: %zu new, %zu retained, "
 	    "%zu incomplete match. %zu to remove", ctx->nkeys, ctx->nnew,
-	    ctx->nkeys - ctx->nnew - ctx->nincomplete,
+	    ctx->nkeys - (ctx->nnew - ctx->nincomplete),
 	    ctx->nincomplete, ctx->nold);
 
 	if (ctx->nnew == 0 && ctx->nold == 0) {
