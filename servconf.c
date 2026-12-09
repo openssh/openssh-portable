@@ -1549,6 +1549,10 @@ process_server_config_line_depth(ServerOptions *options, char *line,
 		intptr = &options->permit_user_rc;
 		goto parse_flag;
 
+	case sChkHomeDir:
+		intptr = &options->chk_home_dir;
+		goto parse_flag;
+
 	case sStrictModes:
 		intptr = &options->strict_modes;
 		goto parse_flag;
@@ -4380,6 +4384,7 @@ dump_config(ServerOptions *o)
 	dump_cfg_fmtint(sX11UseLocalhost, o->x11_use_localhost);
 	dump_cfg_fmtint(sPermitTTY, o->permit_tty);
 	dump_cfg_fmtint(sPermitUserRC, o->permit_user_rc);
+	dump_cfg_fmtint(sChkHomeDir, o->chk_home_dir);
 	dump_cfg_fmtint(sStrictModes, o->strict_modes);
 	dump_cfg_fmtint(sTCPKeepAlive, o->tcp_keep_alive);
 	dump_cfg_fmtint(sPermitEmptyPasswords, o->permit_empty_passwd);

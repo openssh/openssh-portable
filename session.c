@@ -1584,13 +1584,20 @@ do_child(struct ssh *ssh, Session *s, const char *command)
 #ifdef HAVE_LOGIN_CAP
 		r = login_getcapbool(lc, "requirehome", 0);
 #endif
+		/* ChkHomeDir: refuse the session, as "requirehome" does */
+		if (options.chk_home_dir && !in_chroot)
+			r = 1;
 		if (r || !in_chroot) {
 			fprintf(stderr, "Could not chdir to home "
 			    "directory %s: %s\n", pw->pw_dir,
 			    strerror(errno));
 		}
-		if (r)
+		if (r) {
+			error("User %.100s: cannot chdir to home directory "
+			    "%.200s: %s", pw->pw_name, pw->pw_dir,
+			    strerror(errno));
 			exit(1);
+		}
 	}
 
 	closefrom(STDERR_FILENO + 1);
