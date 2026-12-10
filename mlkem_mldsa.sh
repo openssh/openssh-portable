@@ -1,18 +1,21 @@
 #!/bin/sh
-#       $OpenBSD: mlkem_mldsa.sh,v 1.1 2026/06/14 03:59:34 djm Exp $
+#       $OpenBSD: mlkem_mldsa.sh,v 1.2 2026/12/10 23:42:08 djm Exp $
 #       Placed in the Public Domain.
 #
 
-WANT_LIBCRUX_REVISION="origin/jonas/combined-extraction-mldsa"
+WANT_LIBCRUX_REVISION="libcrux-v0.0.8"
 
-BASE="libcrux/combined_extraction/generated"
+BASE="libcrux/combined_extraction/c-header-only"
 FILES="
 	$BASE/eurydice_glue.h
 	$BASE/combined_core.h
 	$BASE/libcrux_sha3_portable.h
 	$BASE/libcrux_mlkem_core.h
 	$BASE/libcrux_mldsa_core.h
+	$BASE/intrinsics/libcrux_ct_barrier.h
 	$BASE/libcrux_ct_ops.h
+	$BASE/libcrux_mlkem_portable.h
+	$BASE/libcrux_mlkem_common.h
 	$BASE/libcrux_mldsa_portable.h
 	$BASE/libcrux_mldsa44_portable.h
 	$BASE/libcrux_mldsa65_portable.h
@@ -136,6 +139,18 @@ __builtin_popcount(unsigned int num)
 
 _EOF
 
+# Keep KaRaMeL's loop macros when stripping the target header include.
+echo "/* from $BASE/karamel/krml/internal/target.h */"
+perl -ne '
+	next unless $. <= 2 ||
+	    (m{^/\* Macros for prettier unrolling of loops \*/} ..
+	    m{^#endif /\* KRML_HEADER_TARGET_H \*/});
+	next if m{^#endif /\* KRML_HEADER_TARGET_H \*/};
+	s/[\t ]+$//;
+	print;
+' "$BASE/karamel/krml/internal/target.h"
+echo
+
 for i in $FILES; do
 	echo "/* from $i */"
 	# Changes to all files:
@@ -143,21 +158,28 @@ for i in $FILES; do
 	#  - cleanup whitespace
 	#  - convert C++-style constructors to C-style compound literals
 	#  - convert Result constructors to C initializers
-	#  - use anonymous unions to avoid "union U" redefinition errors
+	#  - remove union tags to avoid "union U" redefinition errors
 	sed -e "/#include/d" \
 	    -e 's/[	 ]*$//' \
 	    $i | \
 	case "$i" in
 	*/eurydice_glue.h)
 		# Replace endian function for consistency.
-		perl -0777 -pe 's/(static inline void core_num__u32__to_be_bytes.*\n)([^}]*\n)/\1  store32_be(dst, src);\n/'
+		perl -0777 -pe 's/(core_num__u32__to_be_bytes\(uint32_t src\) \{\n)[^}]+/$1  Eurydice_array_u8x4 a;\n  store32_be(a.data, src);\n  return a;\n/'
 		;;
 	# Default: pass through.
 	*)
 		cat
 		;;
 	esac | \
-	perl -0777 -pe 's/ <<\n\s+\(uint32_t\)\(int32_t\)0//g'
+	perl -0777 -pe '
+		s/\bunion U \{/union {/g;
+		s~\b(core_result_Result_\w+)_s\((core_result_\w+),\s*
+		    &\1_s::U::(case_\w+),\s*(\{[^}]*\}|\w+)\)
+		 ~($1){ .tag = $2, .val = { .$3 = $4 } }~gx;
+		s/\b(\w+_\w+)\{/(\1){/g;
+		s/ <<\n\s+\(uint32_t\)\(int32_t\)0//g;
+	'
 	echo
 done
 
