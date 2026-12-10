@@ -1,4 +1,4 @@
-/* $OpenBSD: clientloop.c,v 1.437 2026/12/09 09:35:16 job Exp $ */
+/* $OpenBSD: clientloop.c,v 1.438 2026/12/10 09:29:12 job Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -2162,20 +2162,9 @@ hostkeys_find(struct hostkey_foreach_line *l, void *_ctx)
 
 	if (l->key == NULL)
 		return 0;
-	if (l->status != HKF_STATUS_MATCHED) {
-		/* Record if one of the keys appears on a non-matching line */
-		for (i = 0; i < ctx->nkeys; i++) {
-			if (sshkey_equal(l->key, ctx->keys[i])) {
-				ctx->other_name_seen = 1;
-				debug_f("found %s key under different "
-				    "name/addr at %s:%ld",
-				    sshkey_ssh_name(ctx->keys[i]),
-				    l->path, l->linenum);
-				return 0;
-			}
-		}
+	if (l->status != HKF_STATUS_MATCHED)
 		return 0;
-	}
+
 	/* Don't proceed if revocation or CA markers are present */
 	/* XXX relax this */
 	if (l->marker != MRK_NONE) {
