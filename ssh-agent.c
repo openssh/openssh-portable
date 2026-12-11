@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-agent.c,v 1.343 2026/12/11 09:55:18 djm Exp $ */
+/* $OpenBSD: ssh-agent.c,v 1.344 2026/12/11 09:57:10 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1548,6 +1548,13 @@ process_lock_agent(SocketEntry *e, int lock)
 	u_char passwdhash[LOCK_SIZE];
 	static u_int fail_count = 0;
 	size_t pwlen;
+
+	/*
+	 * We are prepared to lock the agent regardless of local vs remove
+	 * or destination constraints as fail-closed behaviour is safer than
+	 * the risk of key exposure by a user who was unable to lock their
+	 * agent when they needed to in a hurry.
+	 */
 
 	debug2_f("entering");
 	/*
