@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-agent.c,v 1.342 2026/12/10 10:08:27 markus Exp $ */
+/* $OpenBSD: ssh-agent.c,v 1.343 2026/12/11 09:55:18 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1078,6 +1078,13 @@ static void
 remove_all_identities(void)
 {
 	Identity *id;
+
+	/*
+	 * This function intentionally removes all identities without regard
+	 * for constraints, local vs remote or key confirmation as this is
+	 * the safest option in cases where the user must remove keys quickly.
+	 * See RFC9987 section 5.4 for more discussion.
+	 */
 
 	debug2_f("entering");
 	/* Loop over all identities and clear the keys. */
