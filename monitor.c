@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.272 2026/12/12 09:36:22 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.273 2026/12/12 11:07:54 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -1090,6 +1090,10 @@ mm_answer_authpassword(struct ssh *ssh, int sock, struct sshbuf *m)
 		fatal_f("password authentication not enabled");
 	if ((r = sshbuf_get_cstring(m, &passwd, &plen)) != 0)
 		fatal_fr(r, "parse");
+	if (!auth2_method_allowed(authctxt, "password", NULL) &&
+	    !(plen == 0 && call_count == 0 &&
+	    auth2_method_allowed(authctxt, "none", NULL)))
+		fatal_f("password authentication not allowed");
 	/* Only authenticate if the context is valid */
 	authenticated = options.password_authentication &&
 	    auth_password(ssh, passwd);
@@ -1127,6 +1131,8 @@ mm_answer_bsdauthquery(struct ssh *ssh, int sock, struct sshbuf *m)
 
 	if (!options.kbd_interactive_authentication)
 		fatal_f("kbd-int authentication not enabled");
+	if (!auth2_method_allowed(authctxt, "keyboard-interactive", "bsdauth"))
+		fatal_f("kbd-int authentication not allowed");
 	success = bsdauth_query(authctxt, &name, &infotxt, &numprompts,
 	    &prompts, &echo_on) < 0 ? 0 : 1;
 
@@ -1340,6 +1346,8 @@ mm_answer_keyallowed(struct ssh *ssh, int sock, struct sshbuf *m)
 			auth_method = "publickey";
 			if (!options.pubkey_authentication)
 				break;
+			if (!auth2_method_allowed(authctxt, auth_method, NULL))
+				break;
 			if (auth2_key_already_used(authctxt, key))
 				break;
 			if (!key_base_type_match(auth_method, key,
@@ -1353,6 +1361,8 @@ mm_answer_keyallowed(struct ssh *ssh, int sock, struct sshbuf *m)
 		case MM_HOSTKEY:
 			auth_method = "hostbased";
 			if (!options.hostbased_authentication)
+				break;
+			if (!auth2_method_allowed(authctxt, auth_method, NULL))
 				break;
 			if (auth2_key_already_used(authctxt, key))
 				break;
@@ -2020,6 +2030,8 @@ mm_answer_gss_setup_ctx(struct ssh *ssh, int sock, struct sshbuf *m)
 
 	if (!options.gss_authentication)
 		fatal_f("GSSAPI authentication not enabled");
+	if (!auth2_method_allowed(authctxt, "gssapi-with-mic", NULL))
+		fatal_f("GSSAPI authentication not allowed");
 
 	ssh_gssapi_cleanup_global_client();
 
