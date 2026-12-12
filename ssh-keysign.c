@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keysign.c,v 1.83 2026/12/05 00:42:45 djm Exp $ */
+/* $OpenBSD: ssh-keysign.c,v 1.84 2026/12/12 08:07:42 djm Exp $ */
 /*
  * Copyright (c) 2002 Markus Friedl.  All rights reserved.
  *
@@ -175,6 +175,8 @@ valid_request(struct passwd *pw, char *host, struct sshkey **ret, char **pkalgp,
 int
 main(int argc, char **argv)
 {
+	extern char **environ;
+	static char *emptyenv[] = { NULL };
 	struct sshbuf *b;
 	Options options;
 #define NUM_KEYTYPES 6
@@ -184,6 +186,9 @@ main(int argc, char **argv)
 	u_char *signature, *data, rver;
 	char *host, *fp, *pkalg;
 	size_t slen, dlen;
+
+	/* Ignore resolver settings inherited from the caller. */
+	environ = emptyenv;
 
 	/* Ensure that stdin and stdout are connected */
 	if ((fd = open(_PATH_DEVNULL, O_RDWR)) < 2)
