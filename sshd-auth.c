@@ -1,4 +1,4 @@
-/* $OpenBSD: sshd-auth.c,v 1.24 2026/12/06 01:24:14 djm Exp $ */
+/* $OpenBSD: sshd-auth.c,v 1.25 2026/12/12 11:34:59 djm Exp $ */
 /*
  * SSH2 implementation:
  * Privilege Separation:
@@ -126,8 +126,7 @@ static char **saved_argv;
 static int saved_argc;
 
 
-/* Daemon's agent connection */
-int auth_sock = -1;
+/* Host key agent is usable */
 static int have_agent = 0;
 
 u_int		num_hostkeys;

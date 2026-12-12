@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.273 2026/12/12 11:07:54 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.274 2026/12/12 11:34:59 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -746,13 +746,12 @@ mm_answer_setcompat(struct ssh *ssh, int sock, struct sshbuf *m)
 int
 mm_answer_sign(struct ssh *ssh, int sock, struct sshbuf *m)
 {
-	extern int auth_sock;			/* XXX move to state struct? */
 	struct sshkey *pubkey, *key;
 	struct sshbuf *sigbuf = NULL;
 	u_char *p = NULL, *signature = NULL;
 	char *alg = NULL;
 	size_t datlen, siglen;
-	int r, is_proof = 0, keyid;
+	int r, is_proof = 0, keyid, agent_sock = -1;
 	u_int compat;
 	const char proof_req[] = "hostkeys-prove-00@openssh.com";
 	static int nhostkey_proofs_done, *hostkey_proofs_done;
@@ -832,10 +831,13 @@ mm_answer_sign(struct ssh *ssh, int sock, struct sshbuf *m)
 		    options.sk_provider, NULL, compat)) != 0)
 			fatal_fr(r, "sign");
 	} else if ((key = get_hostkey_public_by_index(keyid, ssh)) != NULL &&
-	    auth_sock > 0) {
-		if ((r = ssh_agent_sign(auth_sock, key, &signature, &siglen,
+	    options.host_key_agent != NULL) {
+		if ((r = ssh_get_authentication_socket(&agent_sock)) != 0)
+			fatal_fr(r, "could not get agent socket");
+		if ((r = ssh_agent_sign(agent_sock, key, &signature, &siglen,
 		    p, datlen, alg, compat)) != 0)
 			fatal_fr(r, "agent sign");
+		ssh_close_authentication_socket(agent_sock);
 	} else
 		fatal_f("no hostkey from index %d", keyid);
 
