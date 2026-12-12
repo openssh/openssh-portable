@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-add.1,v 1.93 2026/12/05 23:46:51 djm Exp $
+.\"	$OpenBSD: ssh-add.1,v 1.94 2026/12/12 11:18:24 djm Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -35,7 +35,7 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd $Mdocdate: December 5 2026 $
+.Dd $Mdocdate: December 12 2026 $
 .Dt SSH-ADD 1
 .Os
 .Sh NAME
@@ -197,6 +197,9 @@ files by
 .Nm .
 Wildcards patterns may be used for hostnames and certificate host
 keys are supported.
+Host and CA keys that are marked as
+.Dq @revoked
+in these files are never used to identify a host.
 By default, keys added by
 .Nm
 are not destination constrained.
