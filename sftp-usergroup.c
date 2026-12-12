@@ -22,16 +22,28 @@
 #include <sys/tree.h>
 
 #include <glob.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
 
 #include "log.h"
+#include "misc.h"
 #include "xmalloc.h"
 
 #include "sftp-common.h"
 #include "sftp-client.h"
 #include "sftp-usergroup.h"
+
+/*
+ * Maximum number of user IDs and of group IDs to resolve in a single
+ * users-groups-by-id@openssh.com request. Both the request and its reply,
+ * which carries a name for every ID, must fit in SFTP_MAX_MSG_LENGTH.
+ * This leaves room for names of about 500 bytes each.
+ */
+#define MAX_IDS_PER_REQUEST	256
+
+extern volatile sig_atomic_t interrupted;
 
 /* Tree of id, name */
 struct idname {
@@ -99,8 +111,8 @@ freenames(char **names, u_int nnames)
 	free(names);
 }
 
-static void
-lookup_and_record(struct sftp_conn *conn,
+static int
+lookup_and_record_batch(struct sftp_conn *conn,
     u_int *uids, u_int nuids, u_int *gids, u_int ngids)
 {
 	int r;
@@ -110,7 +122,7 @@ lookup_and_record(struct sftp_conn *conn,
 	if ((r = sftp_get_users_groups_by_id(conn, uids, nuids, gids, ngids,
 	    &usernames, &groupnames)) != 0) {
 		debug_fr(r, "sftp_get_users_groups_by_id");
-		return;
+		return r;
 	}
 	for (i = 0; i < nuids; i++) {
 		if (usernames[i] == NULL) {
@@ -130,6 +142,30 @@ lookup_and_record(struct sftp_conn *conn,
 	}
 	freenames(usernames, nuids);
 	freenames(groupnames, ngids);
+	return 0;
+}
+
+/*
+ * The number of IDs to resolve is determined by the contents of the
+ * listing and is unbounded, so split the lookup into several requests
+ * rather than exceeding the SFTP message size limit, which is fatal.
+ */
+static void
+lookup_and_record(struct sftp_conn *conn,
+    u_int *uids, u_int nuids, u_int *gids, u_int ngids)
+{
+	u_int nu, ng;
+
+	while ((nuids > 0 || ngids > 0) && !interrupted) {
+		nu = MINIMUM(nuids, MAX_IDS_PER_REQUEST);
+		ng = MINIMUM(ngids, MAX_IDS_PER_REQUEST);
+		if (lookup_and_record_batch(conn, uids, nu, gids, ng) != 0)
+			return;
+		uids += nu;
+		nuids -= nu;
+		gids += ng;
+		ngids -= ng;
+	}
 }
 
 /* qsort(3) comparison function for ids */
