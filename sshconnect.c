@@ -1,4 +1,4 @@
-/* $OpenBSD: sshconnect.c,v 1.398 2026/12/05 00:42:45 djm Exp $ */
+/* $OpenBSD: sshconnect.c,v 1.399 2026/12/12 11:48:35 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1450,6 +1450,12 @@ check_host_key(char *hostname, const struct ssh_conn_info *cinfo,
 			error("Agent forwarding is disabled to avoid "
 			    "man-in-the-middle attacks.");
 			options.forward_agent = 0;
+			cancelled_forwarding = 1;
+		}
+		if (options.gss_deleg_creds) {
+			error("GSSAPI credential delegation is disabled to "
+			    "avoid man-in-the-middle attacks.");
+			options.gss_deleg_creds = 0;
 			cancelled_forwarding = 1;
 		}
 		if (options.forward_x11) {
