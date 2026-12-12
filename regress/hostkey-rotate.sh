@@ -1,4 +1,4 @@
-#	$OpenBSD: hostkey-rotate.sh,v 1.10 2022/01/05 08:25:05 djm Exp $
+#	$OpenBSD: hostkey-rotate.sh,v 1.11 2026/12/12 11:52:23 djm Exp $
 #	Placed in the Public Domain.
 
 tid="hostkey rotate"
@@ -150,3 +150,16 @@ verbose "check rotate primary hostkey"
 dossh -oStrictHostKeyChecking=yes -oHostKeyAlgorithms=${primary}
 expect_nkeys 1 "learn hostkeys"
 check_key_present ${primary} || fail "didn't learn changed key"
+
+# Add a new hostkey again; a symlinked known_hosts must be left alone
+verbose "symlinked known_hosts is not replaced"
+${SSHKEYGEN} -qt ${primary} -f $OBJ/hkr.${primary}-new -N '' || fatal "ssh-keygen ed25519"
+( cat $OBJ/sshd_proxy.orig ; echo HostKey $OBJ/hkr.${primary}-new ) \
+    > $OBJ/sshd_proxy
+mv $OBJ/known_hosts $OBJ/hkr.known_hosts
+ln -s hkr.known_hosts $OBJ/known_hosts
+dossh -oStrictHostKeyChecking=yes -oHostKeyAlgorithms=${primary}
+test -h $OBJ/known_hosts || fail "known_hosts symlink was replaced"
+expect_nkeys 1 "symlinked known_hosts"
+check_key_present ${primary} || fail "current key missing"
+rm -f $OBJ/known_hosts
