@@ -512,6 +512,20 @@ In particular, expiring an inactive forwarding session does not prevent
 another identical forwarding from being subsequently created.
 .Pp
 The default is not to expire channels of any type for inactivity.
+.It Cm ChkHomeDir
+Specifies whether
+.Xr sshd 8
+refuses a session if it cannot change to the user's home directory,
+for example because the directory does not exist or is not accessible to the
+user.
+If enabled, the error is logged and the session is terminated.
+If disabled, a warning is printed and the session starts in the
+current directory, which is usually
+.Pa / .
+This check is not applied to sessions inside a
+.Cm ChrootDirectory .
+The default is
+.Cm no .
 .It Cm ChrootDirectory
 Specifies the pathname of a directory to
 .Xr chroot 2
