@@ -1,4 +1,4 @@
-#	$OpenBSD: sshsig.sh,v 1.19 2026/11/29 10:01:25 djm Exp $
+#	$OpenBSD: sshsig.sh,v 1.20 2026/12/12 10:26:07 djm Exp $
 #	Placed in the Public Domain.
 
 tid="sshsig"
@@ -565,6 +565,23 @@ for t in $SIGNKEYS; do
 	rm -f $OBJ/sigcrit $OBJ/sigcrit.pub $OBJ/sigcrit-cert.pub
 
 done
+
+# Certificate principals are matched against allowed_signers as a whole, so
+# find-principals must not report one that would read as several names.
+verbose "$tid: find-principals cert principal with newline"
+nl_principal="other-$$@example.org
+$sig_principal"
+${SSHKEYGEN} -q -s $CA_PRIV -z $$ -I "regress newline principal" \
+    -n "$nl_principal" $OBJ/wrong-key || \
+	fatal "couldn't sign wrong-key"
+${SSHKEYGEN} -q -Y sign -f $OBJ/wrong-key-cert.pub -n $sig_namespace \
+	< $DATA > $OBJ/sshsig-wrong-key-cert.sig 2>/dev/null || \
+	fail "sign using cert with newline in principal failed"
+(printf "*@example.com cert-authority " ;
+ cat $CA_PUB) > $OBJ/allowed_signers
+${SSHKEYGEN} -vvv -Y find-principals -s $OBJ/sshsig-wrong-key-cert.sig \
+	-f $OBJ/allowed_signers >/dev/null 2>&1 && \
+	fail "find-principals accepted cert principal containing newline"
 
 # Test key independant match-principals
 (
