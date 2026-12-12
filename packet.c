@@ -1,4 +1,4 @@
-/* $OpenBSD: packet.c,v 1.357 2026/12/11 10:01:59 djm Exp $ */
+/* $OpenBSD: packet.c,v 1.358 2026/12/12 11:29:52 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -591,8 +591,9 @@ ssh_remote_hostname(struct ssh *ssh)
 	struct sockaddr_storage from;
 	socklen_t fromlen;
 	struct addrinfo hints, *ai, *aitop;
-	char name[NI_MAXHOST], ntop2[NI_MAXHOST];
+	char name[NI_MAXHOST], ntop2[NI_MAXHOST], *fqdn;
 	const char *ntop = ssh_remote_ipaddr(ssh);
+	int r;
 
 	/* Get IP address of client. */
 	fromlen = sizeof(from);
@@ -645,7 +646,24 @@ ssh_remote_hostname(struct ssh *ssh)
 	memset(&hints, 0, sizeof(hints));
 	hints.ai_family = from.ss_family;
 	hints.ai_socktype = SOCK_STREAM;
-	if (getaddrinfo(name, NULL, &hints, &aitop) != 0) {
+	hints.ai_flags = AI_CANONNAME;
+	r = getaddrinfo(name, NULL, &hints, &aitop);
+	/*
+	 * The name is fully-qualified, but the resolver may have applied
+	 * its search list to it and returned the addresses of another
+	 * name, e.g. "name.example.com". Unless the name it found is the
+	 * one we asked for, repeat the lookup with the name anchored at
+	 * the root so that only the name itself can answer.
+	 */
+	if (r == 0 && (aitop->ai_canonname == NULL ||
+	    strcasecmp(aitop->ai_canonname, name) != 0)) {
+		freeaddrinfo(aitop);
+		xasprintf(&fqdn, "%s.", name);
+		hints.ai_flags = 0;
+		r = getaddrinfo(fqdn, NULL, &hints, &aitop);
+		free(fqdn);
+	}
+	if (r != 0) {
 		logit("reverse mapping checking getaddrinfo for %.700s "
 		    "[%s] failed.", name, ntop);
 		return xstrdup(ntop);
