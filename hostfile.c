@@ -1,4 +1,4 @@
-/* $OpenBSD: hostfile.c,v 1.103 2026/11/29 10:31:33 djm Exp $ */
+/* $OpenBSD: hostfile.c,v 1.104 2026/12/12 10:24:19 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -782,13 +782,22 @@ static int
 match_maybe_hashed(const char *host, const char *names, int *was_hashed)
 {
 	int hashed = *names == HASH_DELIM, ret;
-	char *hashed_host = NULL;
+	char *hashed_host = NULL, *lhost;
 	size_t nlen = strlen(names);
 
 	if (was_hashed != NULL)
 		*was_hashed = hashed;
 	if (hashed) {
-		if ((hashed_host = host_hash(host, names, nlen)) == NULL)
+		/*
+		 * Hashed names are always recorded in lowercase, so the
+		 * name must be lowercased before hashing for the match to
+		 * be case-insensitive like match_hostname() below.
+		 */
+		lhost = xstrdup(host);
+		lowercase(lhost);
+		hashed_host = host_hash(lhost, names, nlen);
+		free(lhost);
+		if (hashed_host == NULL)
 			return -1;
 		ret = (nlen == strlen(hashed_host) &&
 		    strncmp(hashed_host, names, nlen) == 0);
