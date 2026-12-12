@@ -1,4 +1,4 @@
-/* $OpenBSD: sshd.c,v 1.640 2026/12/06 01:24:14 djm Exp $ */
+/* $OpenBSD: sshd.c,v 1.641 2026/12/12 09:46:30 djm Exp $ */
 /*
  * Copyright (c) 2000, 2001, 2002 Markus Friedl.  All rights reserved.
  * Copyright (c) 2002 Niels Provos.  All rights reserved.
@@ -752,7 +752,7 @@ pack_config(struct sshbuf *conf)
 	size_t len;
 	int r;
 
-	debug3_f("d config len %zu", sshbuf_len(conf));
+	debug3_f("config len %zu", sshbuf_len(conf));
 
 	if ((m = sshbuf_new()) == NULL ||
 	    (inc = sshbuf_new()) == NULL)
