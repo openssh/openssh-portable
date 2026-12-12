@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-glob.c,v 1.33 2023/09/10 23:12:32 djm Exp $ */
+/* $OpenBSD: sftp-glob.c,v 1.34 2026/12/12 10:44:19 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -69,6 +69,17 @@ fudge_readdir(struct SFTP_OPENDIR *od)
 #ifdef __GNU_LIBRARY__
 	static int inum = 1;
 #endif /* __GNU_LIBRARY__ */
+
+	/*
+	 * Never offer "." or ".." as candidates for pattern matching,
+	 * otherwise a pattern like "dir/.*" would select dir itself and its
+	 * parent. Path components without wildcards are not looked up here,
+	 * so explicit "." and ".." continue to work.
+	 */
+	while (od->dir[od->offset] != NULL &&
+	    (strcmp(od->dir[od->offset]->filename, ".") == 0 ||
+	    strcmp(od->dir[od->offset]->filename, "..") == 0))
+		od->offset++;
 
 	if (od->dir[od->offset] == NULL)
 		return(NULL);

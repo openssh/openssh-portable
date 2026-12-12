@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp.c,v 1.269 2026/11/29 10:24:02 djm Exp $ */
+/* $OpenBSD: sftp.c,v 1.270 2026/12/12 10:44:19 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -786,6 +786,13 @@ process_put(struct sftp_conn *conn, const char *src, const char *dst,
 			free(tmp);
 			err = -1;
 			goto out;
+		}
+		/* Don't let a wildcard select "." or ".." */
+		if ((g.gl_flags & GLOB_MAGCHAR) != 0 &&
+		    (strcmp(filename, ".") == 0 ||
+		    strcmp(filename, "..") == 0)) {
+			free(tmp);
+			continue;
 		}
 		/* Special handling for source of '..' */
 		if (strcmp(filename, "..") == 0)
