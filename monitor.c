@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.274 2026/12/12 11:34:59 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.275 2026/12/12 12:07:50 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -2053,9 +2053,8 @@ mm_answer_gss_setup_ctx(struct ssh *ssh, int sock, struct sshbuf *m)
 		fatal_fr(r, "assemble");
 
 	mm_request_send(sock, MONITOR_ANS_GSSSETUP, m);
-
-	/* Now we have a context, enable the step */
-	monitor_permit(mon_dispatch, MONITOR_REQ_GSSSTEP, 1);
+	/* Enable the step if the request was successful */
+	monitor_permit(mon_dispatch, MONITOR_REQ_GSSSTEP, !GSS_ERROR(major));
 
 	return (0);
 }
