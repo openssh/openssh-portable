@@ -1,4 +1,4 @@
-/* $OpenBSD: sshconnect2.c,v 1.395 2026/10/11 20:41:20 dtucker Exp $ */
+/* $OpenBSD: sshconnect2.c,v 1.396 2026/12/12 08:29:56 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2008 Damien Miller.  All rights reserved.
@@ -1846,6 +1846,16 @@ pubkey_prepare(struct ssh *ssh, Authctxt *authctxt)
 			}
 			found = 0;
 			TAILQ_FOREACH(id, &files, next) {
+				/*
+				 * PKCS#11 keys are on this list too, but
+				 * only keys from the config file may
+				 * admit an agent key if IdentitiesOnly is
+				 * set; unlisted ones are removed below.
+				 */
+				if (options.identities_only &&
+				    id->key != NULL &&
+				    (id->key->flags & SSHKEY_FLAG_EXT) != 0)
+					continue;
 				/*
 				 * agent keys from the config file are
 				 * preferred
