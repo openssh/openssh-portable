@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.517 2026/12/06 01:24:14 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.518 2026/12/12 10:20:42 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -2523,6 +2523,62 @@ update_krl_from_file(struct passwd *pw, const char *file, int wild_ca,
 	free(path);
 }
 
+/*
+ * Write a KRL. ssh(1) and sshd(8) may consult a KRL at any time and treat
+ * an empty file as one that revokes nothing, so an existing KRL is never
+ * truncated and rewritten; the new contents are written to a temporary
+ * file that is then renamed into place.
+ */
+static void
+write_krl(const char *path, struct sshbuf *kbuf)
+{
+	char resolved[PATH_MAX], *tmp = NULL;
+	struct stat sb;
+	mode_t mode;
+	int r, fd, oerrno, exists;
+
+	exists = stat(path, &sb) == 0;
+	if (exists && !S_ISREG(sb.st_mode)) {
+		/* Can't be replaced by rename, e.g. /dev/stdout */
+		if ((r = sshbuf_write_file(path, kbuf)) != 0)
+			fatal_r(r, "write %s", path);
+		return;
+	}
+	if (exists) {
+		/* rename(2) would replace a symlink and not its target */
+		if (realpath(path, resolved) == NULL)
+			fatal("realpath %s: %s", path, strerror(errno));
+		path = resolved;
+		mode = sb.st_mode & 0777;
+	} else {
+		mode = umask(077);
+		umask(mode);
+		mode = 0644 & ~mode;
+	}
+	xasprintf(&tmp, "%s.XXXXXXXXXX", path);
+	if ((fd = mkstemp(tmp)) == -1)
+		fatal("Cannot create temporary file for KRL \"%s\": %s",
+		    path, strerror(errno));
+	/* Keep ownership where possible, but don't admit a different group */
+	if (exists && fchown(fd, sb.st_uid, sb.st_gid) == -1 &&
+	    fchown(fd, (uid_t)-1, sb.st_gid) == -1)
+		mode &= ~070;
+	if (fchmod(fd, mode) == -1 ||
+	    atomicio(vwrite, fd, sshbuf_mutable_ptr(kbuf),
+	    sshbuf_len(kbuf)) != sshbuf_len(kbuf) || fsync(fd) == -1) {
+		oerrno = errno;
+		close(fd);
+		unlink(tmp);
+		fatal("write %s: %s", tmp, strerror(oerrno));
+	}
+	if (close(fd) == -1 || rename(tmp, path) == -1) {
+		oerrno = errno;
+		unlink(tmp);
+		fatal("write %s: %s", path, strerror(oerrno));
+	}
+	free(tmp);
+}
+
 static void
 do_gen_krl(struct passwd *pw, int updating, const char *ca_key_path,
     unsigned long long krl_version, const char *krl_comment,
@@ -2577,8 +2633,7 @@ do_gen_krl(struct passwd *pw, int updating, const char *ca_key_path,
 		fatal("sshbuf_new failed");
 	if (ssh_krl_to_blob(krl, kbuf) != 0)
 		fatal("Couldn't generate KRL");
-	if ((r = sshbuf_write_file(identity_file, kbuf)) != 0)
-		fatal("write %s: %s", identity_file, strerror(errno));
+	write_krl(identity_file, kbuf);
 	sshbuf_free(kbuf);
 	ssh_krl_free(krl);
 	sshkey_free(ca);
