@@ -1,4 +1,4 @@
-/* $OpenBSD: auth2-chall.c,v 1.63 2026/12/12 10:11:49 djm Exp $ */
+/* $OpenBSD: auth2-chall.c,v 1.64 2026/12/12 10:14:48 djm Exp $ */
 /*
  * Copyright (c) 2001 Markus Friedl.  All rights reserved.
  * Copyright (c) 2001 Per Allansson.  All rights reserved.
@@ -286,8 +286,7 @@ send_userauth_info_request(struct ssh *ssh)
 		    (r = sshpkt_put_u8(ssh, echo_on[i])) != 0)
 			fatal_fr(r, "assemble packet");
 	}
-	if ((r = sshpkt_send(ssh)) != 0 ||
-	    (r = ssh_packet_write_wait(ssh)) != 0)
+	if ((r = sshpkt_send(ssh)) != 0)
 		fatal_fr(r, "send packet");
 
 	for (i = 0; i < kbdintctxt->nreq; i++)
