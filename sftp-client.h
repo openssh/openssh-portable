@@ -189,6 +189,15 @@ int sftp_get_users_groups_by_id(struct sftp_conn *conn,
     const u_int *gids, u_int ngids,
     char ***usernamesp, char ***groupnamesp);
 
+/*
+ * Remote file hashing with the check-file extension
+ * (draft-ietf-secsh-filexfer-extensions-00).
+ */
+#define SFTP_CHECK_FILE_DEFAULT_ALGS	"sha512,sha384,sha256,sha1,md5"
+int sftp_can_check_file(struct sftp_conn *conn);
+int sftp_check_file_name(struct sftp_conn *conn, const char *path,
+    const char *algs, char **algp, char **hexp);
+
 /* Concatenate paths, taking care of slashes. Caller must free result. */
 char *sftp_path_append(const char *, const char *);
 

@@ -456,6 +456,30 @@ If the
 flag is specified, then symlinks will not be followed.
 Note that this is only supported by servers that implement
 the "lsetstat@openssh.com" extension.
+.It Xo Ic cksum
+.Op Fl a Ar algorithms
+.Ar path
+.Xc
+Display a checksum of remote file
+.Ar path ,
+computed by the server, in the form
+.Dq ALG (path) = hash .
+.Ar path
+may contain
+.Xr glob 7
+characters and may match multiple files.
+.Pp
+The
+.Fl a
+flag specifies a comma-separated list of hash algorithms in order of
+preference.
+The server hashes each file with the first algorithm in the list that it
+supports.
+The default is
+.Dq sha512,sha384,sha256,sha1,md5 .
+.Pp
+Note that this is only supported by servers that implement the "check-file-name"
+extension.
 .It Ic copy Ar oldpath Ar newpath
 Copy remote file from
 .Ar oldpath
@@ -761,6 +785,7 @@ Escape to local shell.
 Synonym for help.
 .El
 .Sh SEE ALSO
+.Xr cksum 1 ,
 .Xr ftp 1 ,
 .Xr ls 1 ,
 .Xr scp 1 ,

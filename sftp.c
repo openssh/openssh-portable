@@ -128,6 +128,7 @@ enum sftp_command {
 	I_CHGRP,
 	I_CHMOD,
 	I_CHOWN,
+	I_CKSUM,
 	I_COPY,
 	I_DF,
 	I_GET,
@@ -173,6 +174,7 @@ static const struct CMD cmds[] = {
 	{ "chgrp",	I_CHGRP,	REMOTE,		NOARGS	},
 	{ "chmod",	I_CHMOD,	REMOTE,		NOARGS	},
 	{ "chown",	I_CHOWN,	REMOTE,		NOARGS	},
+	{ "cksum",	I_CKSUM,	REMOTE,		NOARGS	},
 	{ "copy",	I_COPY,		REMOTE,		LOCAL	},
 	{ "cp",		I_COPY,		REMOTE,		LOCAL	},
 	{ "df",		I_DF,		REMOTE,		NOARGS	},
@@ -279,6 +281,7 @@ help(void)
 	    "chgrp [-h] grp path                Change group of file 'path' to 'grp'\n"
 	    "chmod [-h] mode path               Change permissions of file 'path' to 'mode'\n"
 	    "chown [-h] own path                Change owner of file 'path' to 'own'\n"
+	    "cksum [-a alg] path                Display checksum of remote file 'path'\n"
 	    "copy oldpath newpath               Copy remote file\n"
 	    "cp oldpath newpath                 Copy remote file\n"
 	    "df [-hi] [path]                    Display statistics for current directory or\n"
@@ -575,6 +578,40 @@ parse_ch_flags(const char *cmd, char **argv, int argc, int *hflag)
 	}
 
 	return optind;
+}
+
+static int
+parse_cksum_flags(const char *cmd, char **argv, int argc, char **algs)
+{
+	extern int opterr, optind, optopt, optreset;
+	int ch;
+
+	optind = optreset = 1;
+	opterr = 0;
+
+	*algs = NULL;
+	while ((ch = getopt(argc, argv, ":a:")) != -1) {
+		switch (ch) {
+		case 'a':
+			if (*algs != NULL) {
+				error("%s: Flag -a may only be given once", cmd);
+				goto fail;
+			}
+			*algs = xstrdup(optarg);
+			break;
+		case ':':
+			error("%s: Flag -%c requires an argument", cmd, optopt);
+			goto fail;
+		default:
+			error("%s: Invalid flag -%c", cmd, optopt);
+			goto fail;
+		}
+	}
+	return optind;
+ fail:
+	free(*algs);
+	*algs = NULL;
+	return -1;
 }
 
 static int
@@ -1111,6 +1148,80 @@ do_globbed_ls(struct sftp_conn *conn, const char *path,
 	return 0;
 }
 
+/*
+ * Print the server's hash of remote file "path", using the first algorithm
+ * in "algs" it supports, as "ALG (path) = hex". "strip" is removed from the
+ * front of the path shown, so relative paths display as the user typed them.
+ */
+static int
+do_cksum(struct sftp_conn *conn, const char *path, const char *strip,
+    const char *algs)
+{
+	char *alg, *hex, *name;
+	size_t i;
+
+	if (sftp_check_file_name(conn, path, algs, &alg, &hex) != 0)
+		return -1;
+	for (i = 0; alg[i] != '\0'; i++)
+		alg[i] = toupper((u_char)alg[i]);
+	name = path_strip(path, strip);
+	mprintf("%s (%s) = %s\n", alg, name, hex);
+	free(name);
+	free(hex);
+	free(alg);
+	return 0;
+}
+
+/*
+ * Display a checksum of each remote file matching "pattern". "algs" (from
+ * -a, or SFTP_CHECK_FILE_DEFAULT_ALGS if NULL) is a comma-separated list of
+ * hash algorithms in order of preference; the server hashes each file with
+ * the first one it supports.
+ */
+static int
+process_cksum(struct sftp_conn *conn, const char *pattern,
+    const char *algs, const char *pwd, int err_abort)
+{
+	char *abs_pattern;
+	const char *strip;
+	u_int i;
+	int err = 0;
+	glob_t g;
+
+	if (!sftp_can_check_file(conn)) {
+		error("Server does not support the check-file extension");
+		return -1;
+	}
+	if (algs == NULL)
+		algs = SFTP_CHECK_FILE_DEFAULT_ALGS;
+	else if (*algs == '\0') {
+		error("cksum: No hash algorithm given");
+		return -1;
+	}
+
+	/* Strip pwd off beginning of non-absolute paths */
+	strip = path_absolute(pattern) ? NULL : pwd;
+	abs_pattern = make_absolute_pwd_glob(xstrdup(pattern), pwd);
+	memset(&g, 0, sizeof(g));
+	if (sftp_glob(conn, abs_pattern, GLOB_NOCHECK, NULL, &g) != 0) {
+		error("Can't glob \"%s\"", abs_pattern);
+		err = -1;
+		goto out;
+	}
+	for (i = 0; g.gl_pathv[i] != NULL && !interrupted; i++) {
+		if (do_cksum(conn, g.gl_pathv[i], strip, algs) != 0) {
+			err = -1;
+			if (err_abort)
+				break;
+		}
+	}
+ out:
+	if (g.gl_pathc)
+		globfree(&g);
+	free(abs_pattern);
+	return err;
+}
+
 static int
 do_df(struct sftp_conn *conn, const char *path, int hflag, int iflag)
 {
@@ -1589,6 +1700,20 @@ parse_args(const char **cpp, int *ignore_errors, int *disable_echo, int *aflag,
 		if (cmdnum != I_RM)
 			undo_glob_escape(*path1);
 		break;
+	case I_CKSUM:
+		/* The -a algorithm list, if any, is returned in path2 */
+		if ((optidx = parse_cksum_flags(cmd, argv, argc,
+		    path2)) == -1)
+			return -1;
+		if (argc - optidx != 1) {
+			error("Usage: %s [-a alg] path", cmd);
+			return -1;
+		}
+		/* Path globs; the algorithm list does not */
+		*path1 = xstrdup(argv[optidx]);
+		if (*path2 != NULL)
+			undo_glob_escape(*path2);
+		break;
 	case I_DF:
 		if ((optidx = parse_df_flags(cmd, argv, argc, hflag,
 		    iflag)) == -1)
@@ -1805,6 +1930,9 @@ parse_dispatch_command(struct sftp_conn *conn, const char *cmd, char **pwd,
 
 		path1 = make_absolute_pwd_glob(path1, *pwd);
 		err = do_globbed_ls(conn, path1, tmp, lflag);
+		break;
+	case I_CKSUM:
+		err = process_cksum(conn, path1, path2, *pwd, err_abort);
 		break;
 	case I_DF:
 		/* Default to current directory if no path specified */
