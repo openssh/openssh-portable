@@ -1,4 +1,4 @@
-/* $OpenBSD: clientloop.c,v 1.438 2026/12/10 09:29:12 job Exp $ */
+/* $OpenBSD: clientloop.c,v 1.439 2026/12/12 11:51:27 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -2364,7 +2364,7 @@ update_known_hosts(struct hostkeys_update_ctx *ctx)
 		 * untouched, otherwise the host's existing entries there
 		 * would be deleted without being recorded anywhere.
 		 */
-		if (stat(options.user_hostfiles[i], &sb) != 0) {
+		if (lstat(options.user_hostfiles[i], &sb) != 0) {
 			if (errno == ENOENT) {
 				debug_f("known hosts file %s does not "
 				    "exist", options.user_hostfiles[i]);
@@ -2373,6 +2373,13 @@ update_known_hosts(struct hostkeys_update_ctx *ctx)
 				    "inaccessible: %s",
 				    options.user_hostfiles[i], strerror(errno));
 			}
+			if (i == 0)
+				break;
+			continue;
+		}
+		if (S_ISLNK(sb.st_mode)) {
+			debug_f("known hosts file %s is a symbolic link, "
+			    "skipping update", options.user_hostfiles[i]);
 			if (i == 0)
 				break;
 			continue;
