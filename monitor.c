@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.275 2026/12/12 12:07:50 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.276 2026/12/12 12:13:17 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -2027,10 +2027,10 @@ int
 mm_answer_gss_setup_ctx(struct ssh *ssh, int sock, struct sshbuf *m)
 {
 	gss_OID_desc goid;
-	OM_uint32 major;
+	OM_uint32 major, minor;
 	size_t len;
 	u_char *p;
-	int r;
+	int r, present = 0;
 
 	if (!options.gss_authentication)
 		fatal_f("GSSAPI authentication not enabled");
@@ -2043,6 +2043,14 @@ mm_answer_gss_setup_ctx(struct ssh *ssh, int sock, struct sshbuf *m)
 		fatal_fr(r, "parse");
 	goid.elements = p;
 	goid.length = len;
+
+	/*
+	 * The unprivileged child checks the mechanism the client requested
+	 * against the supported set, but we can't rely on it having done so.
+	 */
+	if (GSS_ERROR(ssh_gssapi_test_oid_supported(&minor, &goid,
+	    &present)) || !present)
+		fatal_f("unsupported GSSAPI mechanism requested");
 
 	major = ssh_gssapi_server_ctx(&gsscontext, &goid);
 
