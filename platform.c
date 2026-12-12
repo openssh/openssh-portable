@@ -195,6 +195,11 @@ platform_locked_account(struct passwd *pw)
 			debug3_f("password matches locked prefix '%s'",
 			    LOCKED_PASSWD_PREFIX);
 			locked = 1;
+		} else if (pw->pw_passwd != NULL && strncmp(pw->pw_passwd,
+		    LOCKED_PASSWD_PREFIX, strlen(LOCKED_PASSWD_PREFIX)) == 0) {
+			debug3_f("passwd entry matches locked prefix '%s'",
+			    LOCKED_PASSWD_PREFIX);
+			locked = 1;
 		}
 #endif
 #ifdef LOCKED_PASSWD_SUBSTR
