@@ -168,6 +168,7 @@ AC_COMPILE_IFELSE([AC_LANG_SOURCE([[int main(void) { return 0; }]])],
 )
 CFLAGS="$saved_CFLAGS"
 
+CFLAGS_EXTRA=
 if test "$GCC" = "yes" || test "$GCC" = "egcs"; then
 	AC_MSG_CHECKING([gcc version])
 	GCC_VER=`$CC -v 2>&1 | $AWK '/gcc version /{print $3}'`
@@ -222,7 +223,13 @@ if test "$GCC" = "yes" || test "$GCC" = "egcs"; then
 	# that can overflow. We must check that the result of enabling it
 	# actually links. The test program compiled/linked includes a number
 	# of integer operations that should exercise this.
+	trapv_saved_CFLAGS="$CFLAGS"
 	OSSH_CHECK_CFLAG_LINK([-ftrapv])
+	if test "x$CFLAGS" != "x$trapv_saved_CFLAGS"; then
+		# Build the imported crypto code without this extra flag.
+		CFLAGS="$trapv_saved_CFLAGS"
+		CFLAGS_EXTRA="-ftrapv"
+	fi
 	# clang 15 seems to have a bug in -fzero-call-used-regs=all.  See
 	# https://bugzilla.mindrot.org/show_bug.cgi?id=3475 and
 	# https://github.com/llvm/llvm-project/issues/59242
@@ -5863,6 +5870,7 @@ LDFLAGS_NOPIE=`echo "$LDFLAGS" | sed 's/^-pie //;s/ -pie//g'`
 CFLAGS_NOPIE=`echo "$CFLAGS" | sed 's/^-fPIE //;s/ -fPIE//g'`
 AC_SUBST([LDFLAGS_NOPIE])
 AC_SUBST([CFLAGS_NOPIE])
+AC_SUBST([CFLAGS_EXTRA])
 AC_SUBST([COMPATINCLUDES])
 AC_SUBST([POSIX_SHELL])
 
@@ -5930,7 +5938,7 @@ echo ""
 
 echo "              Host: ${host}"
 echo "          Compiler: ${CC}"
-echo "    Compiler flags: ${CFLAGS}"
+echo "    Compiler flags: ${CFLAGS} ${CFLAGS_EXTRA}"
 echo "Preprocessor flags: ${CPPFLAGS}"
 echo "      Linker flags: ${LDFLAGS}"
 echo "         Libraries: ${LIBS}"

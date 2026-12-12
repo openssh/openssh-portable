@@ -49,8 +49,10 @@ PATHS= -DSSHDIR=\"$(sysconfdir)\" \
 
 CC=@CC@
 LD=@LD@
-CFLAGS=@CFLAGS@
-CFLAGS_NOPIE=@CFLAGS_NOPIE@
+CFLAGS=@CFLAGS@ @CFLAGS_EXTRA@
+CFLAGS_NOPIE=@CFLAGS_NOPIE@ @CFLAGS_EXTRA@
+CFLAGS_CRYPTO=@CFLAGS@
+CFLAGS_CRYPTO_NOPIE=@CFLAGS_NOPIE@
 CPPFLAGS=-I. -I$(srcdir) -I$(COMPATINCLUDES) @CPPFLAGS@ $(PATHS) @DEFS@
 PICFLAG=@PICFLAG@
 LIBS=@LIBS@
@@ -109,6 +111,9 @@ LIBSSH_OBJS=${LIBOPENSSH_OBJS} \
 	kexsntrup761x25519.o kexmlkem768x25519.o sntrup761.o kexgen.o \
 	sftp-realpath.o platform-pledge.o platform-tracing.o platform-misc.o \
 	sshbuf-io.o misc-agent.o ssherr-libcrypto.o
+
+CRYPTO_OBJS=sntrup761.o ed25519.o libcrux-mlkem-mldsa.o
+CRYPTO_PIC_OBJS=$(CRYPTO_OBJS:.o=.lo)
 
 P11OBJS= ssh-pkcs11-client.o
 
@@ -210,6 +215,18 @@ $(SSHDOBJS): Makefile.in config.h
 
 .c.o:
 	$(CC) $(CFLAGS) $(CPPFLAGS) -c $< -o $@
+
+# The imported crypto implementations use separate CFLAGS
+sntrup761.o sntrup761.lo: $(srcdir)/sntrup761.c
+ed25519.o ed25519.lo: $(srcdir)/ed25519.c
+libcrux-mlkem-mldsa.o libcrux-mlkem-mldsa.lo: \
+    $(srcdir)/libcrux-mlkem-mldsa.c $(srcdir)/libcrux_internal.h
+
+$(CRYPTO_OBJS): Makefile.in config.h
+	$(CC) $(CFLAGS_CRYPTO) $(CPPFLAGS) -c $(srcdir)/$(@:.o=.c) -o $@
+
+$(CRYPTO_PIC_OBJS): Makefile.in config.h
+	$(CC) $(CFLAGS_CRYPTO_NOPIE) $(PICFLAG) $(CPPFLAGS) -c $(srcdir)/$(@:.lo=.c) -o $@
 
 LIBCOMPAT=openbsd-compat/libopenbsd-compat.a
 $(LIBCOMPAT): always
