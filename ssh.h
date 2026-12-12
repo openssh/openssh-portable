@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh.h,v 1.92 2026/11/25 06:57:05 djm Exp $ */
+/* $OpenBSD: ssh.h,v 1.93 2026/12/12 12:17:04 djm Exp $ */
 
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
@@ -66,6 +66,13 @@
  * Environment variable to control whether or not askpass is used.
  */
 #define SSH_ASKPASS_REQUIRE_ENV		"SSH_ASKPASS_REQUIRE"
+
+/*
+ * Environment variable that counts how deeply ssh is nested inside the
+ * ProxyCommand/ProxyJump of other ssh invocations, and the limit on that.
+ */
+#define SSH_PROXY_DEPTH_ENV		"SSH_PROXY_DEPTH"
+#define SSH_PROXY_DEPTH_MAX		32
 
 /*
  * Length of the session key in bytes.  (Specified as 256 bits in the

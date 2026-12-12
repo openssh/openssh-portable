@@ -1,4 +1,4 @@
-/* $OpenBSD: sshconnect.c,v 1.399 2026/12/12 11:48:35 djm Exp $ */
+/* $OpenBSD: sshconnect.c,v 1.400 2026/12/12 12:17:04 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -144,6 +144,31 @@ expand_proxy_command(const char *proxy_command, const char *user,
 }
 
 /*
+ * An ssh started by a ProxyCommand or ProxyJump may itself be configured to
+ * use a proxy, and so on. Whether this recursion ends is decided by
+ * configuration that can depend on names obtained from the DNS, so count
+ * how deeply we are nested using the environment and refuse to recurse
+ * without bound. Returns the depth to pass on to our own proxy command.
+ */
+static char *
+proxy_nesting_depth(void)
+{
+	const char *cp, *errstr = NULL;
+	char *ret;
+	int depth = 0;
+
+	if ((cp = getenv(SSH_PROXY_DEPTH_ENV)) != NULL) {
+		depth = (int)strtonum(cp, 0, SSH_PROXY_DEPTH_MAX - 1, &errstr);
+		if (errstr != NULL) {
+			fatal("proxy nesting depth \"%s\" %s: "
+			    "ProxyJump/ProxyCommand loop?", cp, errstr);
+		}
+	}
+	xasprintf(&ret, "%d", depth + 1);
+	return ret;
+}
+
+/*
  * Connect to the given ssh server using a proxy command that passes a
  * a connected fd back to us.
  */
@@ -151,13 +176,14 @@ static int
 ssh_proxy_fdpass_connect(struct ssh *ssh, const char *host,
     const char *host_arg, u_short port, const char *proxy_command)
 {
-	char *command_string;
+	char *command_string, *depth;
 	int sp[2], sock;
 	pid_t pid;
 	char *shell;
 
 	if ((shell = getenv("SHELL")) == NULL)
 		shell = _PATH_BSHELL;
+	depth = proxy_nesting_depth();
 
 	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sp) == -1)
 		fatal("Could not create socketpair to communicate with "
@@ -192,6 +218,12 @@ ssh_proxy_fdpass_connect(struct ssh *ssh, const char *host,
 		    options.control_persist && stdfd_devnull(0, 0, 1) == -1)
 			error_f("stdfd_devnull failed");
 
+		/* Tell any ssh in the proxy command how deeply it is nested */
+		if (setenv(SSH_PROXY_DEPTH_ENV, depth, 1) == -1) {
+			perror("setenv");
+			exit(1);
+		}
+
 		argv[0] = shell;
 		argv[1] = "-c";
 		argv[2] = command_string;
@@ -210,6 +242,7 @@ ssh_proxy_fdpass_connect(struct ssh *ssh, const char *host,
 		fatal("fork failed: %.100s", strerror(errno));
 	close(sp[0]);
 	free(command_string);
+	free(depth);
 
 	if ((sock = mm_receive_fd(sp[1])) == -1)
 		fatal("proxy dialer did not pass back a connection");
@@ -233,13 +266,14 @@ static int
 ssh_proxy_connect(struct ssh *ssh, const char *host, const char *host_arg,
     u_short port, const char *proxy_command)
 {
-	char *command_string;
+	char *command_string, *depth;
 	int pin[2], pout[2];
 	pid_t pid;
 	char *shell;
 
 	if ((shell = getenv("SHELL")) == NULL || *shell == '\0')
 		shell = _PATH_BSHELL;
+	depth = proxy_nesting_depth();
 
 	/* Create pipes for communicating with the proxy. */
 	if (pipe(pin) == -1 || pipe(pout) == -1)
@@ -275,6 +309,12 @@ ssh_proxy_connect(struct ssh *ssh, const char *host, const char *host_arg,
 		    options.control_persist && stdfd_devnull(0, 0, 1) == -1)
 			error_f("stdfd_devnull failed");
 
+		/* Tell any ssh in the proxy command how deeply it is nested */
+		if (setenv(SSH_PROXY_DEPTH_ENV, depth, 1) == -1) {
+			perror("setenv");
+			exit(1);
+		}
+
 		argv[0] = shell;
 		argv[1] = "-c";
 		argv[2] = command_string;
@@ -301,6 +341,7 @@ ssh_proxy_connect(struct ssh *ssh, const char *host, const char *host_arg,
 
 	/* Free the command name. */
 	free(command_string);
+	free(depth);
 
 	/* Set the connection file descriptors. */
 	if (ssh_packet_set_connection(ssh, pout[0], pin[1]) == NULL)
