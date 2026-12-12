@@ -781,6 +781,11 @@ used for opportunistic connection sharing include
 at least %h, %p, and %r (or alternatively %C) and be placed in a directory
 that is not writable by other users.
 This ensures that shared connections are uniquely identified.
+When the host is a UNIX-domain socket, %h expands to the socket's
+absolute path, which contains slashes, so a
+.Cm ControlPath
+using %h will usually name a directory that does not exist;
+use %C instead.
 .It Cm ControlPersist
 When used in conjunction with
 .Cm ControlMaster ,
@@ -1047,7 +1052,11 @@ and
 but they do not visually reveal identifying information if the
 file's contents are disclosed.
 The default is
-.Cm no .
+.Cm no
+unless the host is a UNIX-domain socket, in which case it is
+.Cm yes
+and cannot be set to
+.Cm no.
 Note that existing names and addresses in known hosts files
 will not be converted automatically,
 but may be manually hashed using
@@ -1633,6 +1642,7 @@ authentication.
 .It Cm Port
 Specifies the port number to connect on the remote host.
 The default is 22.
+This option is ignored when the host is a UNIX-domain socket.
 .It Cm PreferredAuthentications
 Specifies the order in which the client should try authentication methods.
 This allows a client to prefer one method (e.g.\&
