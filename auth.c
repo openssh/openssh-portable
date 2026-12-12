@@ -1,4 +1,4 @@
-/* $OpenBSD: auth.c,v 1.168 2026/12/05 01:02:15 sthen Exp $ */
+/* $OpenBSD: auth.c,v 1.169 2026/12/12 09:36:22 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  *
@@ -722,17 +722,11 @@ auth_log_authopts(const char *loc, const struct sshauthopt *opts, int do_remote)
 	if (do_remote)
 		auth_debug_add("%s: %s", loc, msg);
 
-	if (options.permit_user_env) {
-		for (i = 0; i < opts->nenv; i++) {
-			debug("%s: environment: %s", loc, opts->env[i]);
-			if (do_remote) {
-				auth_debug_add("%s: environment: %s",
-				    loc, opts->env[i]);
-			}
-		}
-	}
-
 	/* Go into a little more details for the local logs. */
+	if (options.permit_user_env) {
+		for (i = 0; i < opts->nenv; i++)
+			debug("%s: environment: %s", loc, opts->env[i]);
+	}
 	if (opts->valid_before != 0) {
 		format_absolute_time(opts->valid_before, buf, sizeof(buf));
 		debug("%s: expires at %s", loc, buf);

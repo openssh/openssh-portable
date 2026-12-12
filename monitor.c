@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.271 2026/12/01 10:28:04 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.272 2026/12/12 09:36:22 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -1650,6 +1650,9 @@ mm_answer_keyverify(struct ssh *ssh, int sock, struct sshbuf *m)
 		debug_f("key options inconsistent with existing");
 		ret = SSH_ERR_INVALID_ARGUMENT;
 	}
+	/* The key is proven now; ok to report its options remotely */
+	if (ret == 0 && key_blobtype == MM_USERKEY)
+		auth_log_authopts(fp, key_opts, 1);
 	auth2_record_key(authctxt, ret == 0, key);
 
 	monitor_reset_key_state();

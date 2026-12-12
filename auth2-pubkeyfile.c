@@ -1,4 +1,4 @@
-/* $OpenBSD: auth2-pubkeyfile.c,v 1.9 2026/11/25 21:16:04 djm Exp $ */
+/* $OpenBSD: auth2-pubkeyfile.c,v 1.10 2026/12/12 09:36:22 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2010 Damien Miller.  All rights reserved.
@@ -170,12 +170,12 @@ auth_authorise_keyopts(struct passwd *pw, struct sshauthopt *opts,
 		}
 	}
 	/*
-	 *
-	 * XXX this is spammy. We should report remotely only for keys
-	 *     that are successful in actual auth attempts, and not PK_OK
-	 *     tests.
+	 * Log locally only. The client has not proven possession of the
+	 * key at this point (this is also reached for PK_OK tests and for
+	 * attempts whose signature later fails), so the options are
+	 * reported remotely only after the signature has been verified.
 	 */
-	auth_log_authopts(loc, opts, 1);
+	auth_log_authopts(loc, opts, 0);
 
 	return 0;
 }
