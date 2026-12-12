@@ -47,6 +47,11 @@
 #include <sha2.h>
 #endif /* WITH_OPENSSL */
 
+#ifndef WITH_OPENSSL
+#define NID_X9_62_prime256v1	-1
+#define NID_secp384r1		-1
+#endif
+
 /* #define SK_DEBUG 1 */
 
 #if SSH_SK_VERSION_MAJOR != 0x000a0000
