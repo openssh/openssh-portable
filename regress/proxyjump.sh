@@ -1,4 +1,4 @@
-#	$OpenBSD: proxyjump.sh,v 1.3 2026/12/01 10:15:00 djm Exp $
+#	$OpenBSD: proxyjump.sh,v 1.4 2026/12/12 12:17:29 djm Exp $
 #	Placed in the Public Domain.
 
 tid="proxyjump"
@@ -129,3 +129,14 @@ res=`${REAL_SSH} -F $OBJ/ssh_config -J jump-host target-host echo "SUCCESS" 2>/d
 if [ "$res" != "SUCCESS" ]; then
 	fail "functional test failed: expected SUCCESS, got $res"
 fi
+
+verbose "loop detection"
+cat << _EOF >> $OBJ/ssh_config
+Host loop-host
+	ProxyJump loop-host
+_EOF
+# Not caught by the jump host comparison in ssh.c because Hostname and Port
+# differ from the ProxyJump spec; must be stopped by the nesting limit.
+${REAL_SSH} -F $OBJ/ssh_config loop-host true 2>&1 | \
+    grep "proxy nesting depth" >/dev/null || \
+	fail "ProxyJump nesting not limited"
