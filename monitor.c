@@ -1203,6 +1203,8 @@ mm_answer_pam_init_ctx(struct ssh *ssh, int sock, struct sshbuf *m)
 	debug3_f("entering");
 	if (!options.kbd_interactive_authentication)
 		fatal_f("kbd-int authentication not enabled");
+	if (!auth2_method_allowed(authctxt, "keyboard-interactive", "pam"))
+		fatal_f("kbd-int authentication not allowed");
 	if (sshpam_ctxt != NULL)
 		fatal_f("already called");
 	sshpam_ctxt = (sshpam_device.init_ctx)(authctxt);
