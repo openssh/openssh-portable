@@ -1,4 +1,4 @@
-/* $OpenBSD: mux.c,v 1.123 2026/11/29 05:37:46 djm Exp $ */
+/* $OpenBSD: mux.c,v 1.124 2026/12/12 12:09:43 djm Exp $ */
 /*
  * Copyright (c) 2002-2008 Damien Miller <djm@openbsd.org>
  *
@@ -2513,7 +2513,11 @@ muxclient(const char *path)
 	case SSHCTL_MASTER_NO:
 		break;
 	default:
-		return -1;
+		/* Explicit -O commands are only ever for an existing master */
+		if (muxclient_command == SSHMUX_COMMAND_OPEN ||
+		    muxclient_command == SSHMUX_COMMAND_STDIO_FWD)
+			return -1;
+		break;
 	}
 
 	memset(&addr, '\0', sizeof(addr));
@@ -2556,6 +2560,14 @@ muxclient(const char *path)
 		timeout_ms = timeout * 1000;
 
 	if (mux_client_hello_exchange(sock, timeout_ms) != 0) {
+		switch (muxclient_command) {
+		case SSHMUX_COMMAND_OPEN:
+		case SSHMUX_COMMAND_STDIO_FWD:
+			break;
+		default:
+			/* Never fall back to a new connection for -O */
+			fatal_f("master hello exchange failed");
+		}
 		error_f("master hello exchange failed");
 		close(sock);
 		return -1;
