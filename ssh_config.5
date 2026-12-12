@@ -33,7 +33,7 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.\" $OpenBSD: ssh_config.5,v 1.440 2026/12/12 08:09:47 djm Exp $
+.\" $OpenBSD: ssh_config.5,v 1.441 2026/12/12 09:39:20 djm Exp $
 .Dd $Mdocdate: December 12 2026 $
 .Dt SSH_CONFIG 5
 .Os
@@ -176,7 +176,9 @@ The
 keyword matches only when the configuration file is being re-parsed
 after hostname canonicalization (see the
 .Cm CanonicalizeHostname
-option).
+option) or if a second configuration pass is forced by the presence of a
+.Cm final
+directive.
 This may be useful to specify conditions that work with canonical host
 names only.
 .Pp
