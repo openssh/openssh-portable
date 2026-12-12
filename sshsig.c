@@ -1,4 +1,4 @@
-/* $OpenBSD: sshsig.c,v 1.44 2026/11/29 10:00:57 djm Exp $ */
+/* $OpenBSD: sshsig.c,v 1.45 2026/12/12 10:04:50 djm Exp $ */
 /*
  * Copyright (c) 2019 Google LLC
  *
@@ -17,6 +17,7 @@
 
 #include "includes.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
@@ -836,6 +837,28 @@ parse_principals_key_and_options(const char *path, u_long linenum, char *line,
 	return r;
 }
 
+/*
+ * Certificate principals that match an allowed_signers pattern are returned
+ * to the caller as a comma-separated list and are printed one per line by
+ * ssh-keygen. A name that is empty or that contains a comma or a control
+ * character (e.g. newline) cannot be represented there: its fragments would
+ * be taken as names in their own right, none of which were matched against
+ * the allowed principals.
+ */
+static int
+valid_listed_principal(const char *principal)
+{
+	size_t i;
+
+	if (*principal == '\0')
+		return 0;
+	for (i = 0; principal[i] != '\0'; i++) {
+		if (principal[i] == ',' || iscntrl((u_char)principal[i]))
+			return 0;
+	}
+	return 1;
+}
+
 static int
 cert_filter_principals(const char *path, u_long linenum,
     char **principalsp, const struct sshkey *cert, uint64_t verify_time)
@@ -869,6 +892,11 @@ cert_filter_principals(const char *path, u_long linenum,
 		if (match_pattern_list(cert->cert->principals[i],
 		    oprincipals, 0) != 1)
 			continue;
+		if (!valid_listed_principal(cert->cert->principals[i])) {
+			error("%s:%lu: ignoring invalid certificate "
+			    "principal name", path, linenum);
+			continue;
+		}
 		if ((r = sshbuf_putf(nprincipals, "%s%s",
 		    sshbuf_len(nprincipals) != 0 ? "," : "",
 		    cert->cert->principals[i])) != 0) {
