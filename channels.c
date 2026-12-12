@@ -1,4 +1,4 @@
-/* $OpenBSD: channels.c,v 1.495 2026/12/11 10:16:35 djm Exp $ */
+/* $OpenBSD: channels.c,v 1.496 2026/12/12 09:27:38 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -4205,7 +4205,6 @@ channel_set_af(struct ssh *ssh, int af)
  *
  * Special-case listen_addrs are:
  *
- * "0.0.0.0"               -> wildcard v4/v6 if SSH_OLD_FORWARD_ADDR
  * "" (empty string), "*"  -> wildcard v4/v6
  * "localhost"             -> loopback v4/v6
  * "127.0.0.1" / "::1"     -> accepted even if gateway_ports isn't set
@@ -4222,9 +4221,7 @@ channel_fwd_bind_addr(struct ssh *ssh, const char *listen_addr, int *wildcardp,
 		if (fwd_opts->gateway_ports)
 			wildcard = 1;
 	} else if (fwd_opts->gateway_ports || is_client) {
-		if (((ssh->compat & SSH_OLD_FORWARD_ADDR) &&
-		    strcmp(listen_addr, "0.0.0.0") == 0 && is_client == 0) ||
-		    *listen_addr == '\0' || strcmp(listen_addr, "*") == 0 ||
+		if (*listen_addr == '\0' || strcmp(listen_addr, "*") == 0 ||
 		    (!is_client && fwd_opts->gateway_ports == 1)) {
 			wildcard = 1;
 			/*

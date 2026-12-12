@@ -1,4 +1,4 @@
-/* $OpenBSD: compat.c,v 1.129 2026/10/11 20:41:20 dtucker Exp $ */
+/* $OpenBSD: compat.c,v 1.130 2026/12/12 09:27:38 djm Exp $ */
 /*
  * Copyright (c) 1999, 2000, 2001, 2002 Markus Friedl.  All rights reserved.
  *
@@ -48,9 +48,8 @@ compat_banner(struct ssh *ssh, const char *version)
 	} check[] = {
 		{ "OpenSSH_2.*,"
 		  "OpenSSH_3.0*,"
-		  "OpenSSH_3.1*",	SSH_BUG_EXTEOF|SSH_OLD_FORWARD_ADDR|
-					SSH_BUG_SIGTYPE},
-		{ "OpenSSH_3.*",	SSH_OLD_FORWARD_ADDR|SSH_BUG_SIGTYPE },
+		  "OpenSSH_3.1*",	SSH_BUG_EXTEOF|SSH_BUG_SIGTYPE},
+		{ "OpenSSH_3.*",	SSH_BUG_SIGTYPE },
 		{ "Sun_SSH_1.0*",	SSH_BUG_NOREKEY|SSH_BUG_EXTEOF|
 					SSH_BUG_SIGTYPE},
 		{ "OpenSSH_2*,"
