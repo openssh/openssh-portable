@@ -122,7 +122,6 @@ server_get_connection_info(struct ssh *ssh, int populate, int use_dns)
 int auth2_methods_valid(const char *list, int allow_unknown)
     { (void)list; (void)allow_unknown; return 0; }
 struct sshbuf *cfg = NULL;
-int auth_sock = -1;
 char **tun_fwd_ifnames = NULL;
 
 struct logininfo *login_get_lastlog(struct logininfo *li, const uid_t uid)
