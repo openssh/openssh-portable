@@ -8,7 +8,7 @@
 .\"
 .\" Created: Sun May  7 00:14:37 1995 ylo
 .\"
-.\" $OpenBSD: scp.1,v 1.117 2026/12/13 04:29:04 djm Exp $
+.\" $OpenBSD: scp.1,v 1.118 2026/12/13 09:53:17 djm Exp $
 .\"
 .Dd $Mdocdate: December 13 2026 $
 .Dt SCP 1
@@ -338,7 +338,7 @@ By default a 32KB buffer is used.
 .Ex -std scp
 .Sh ENVIRONMENT
 .Bl -tag -width Ds
-.It Ev SSH_SCP_DISABLE
+.It Ev SSH_SCP_LEGACY_DISABLE
 Disables the use of the original SCP/RCP protocol.
 If this environment variable is set then
 .Nm
