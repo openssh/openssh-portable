@@ -1,4 +1,4 @@
-/* $OpenBSD: misc-agent.c,v 1.11 2026/09/22 22:29:27 djm Exp $ */
+/* $OpenBSD: misc-agent.c,v 1.12 2026/12/13 04:11:12 djm Exp $ */
 /*
  * Copyright (c) 2025 Damien Miller <djm@mindrot.org>
  *
@@ -397,7 +397,7 @@ agent_cleanup_stale(const char *pathspec, const char *username, uid_t uid,
 	DIR *d = NULL;
 	struct dirent *dp;
 	struct stat sb;
-	char *prefix = NULL, *dir = NULL, *path;
+	char *prefix = NULL, *dir = NULL, *path = NULL;
 	struct timespec now, sub, *mtimp = NULL;
 
 	/* Only clean up user socket directories */
@@ -427,6 +427,7 @@ agent_cleanup_stale(const char *pathspec, const char *username, uid_t uid,
 		}
 		xasprintf(&prefix, "s.%s.", path);
 		free(path);
+		path = NULL;
 	}
 
 	if ((d = opendir(dir)) == NULL) {
@@ -439,6 +440,8 @@ agent_cleanup_stale(const char *pathspec, const char *username, uid_t uid,
 		if (dp->d_type != DT_SOCK && dp->d_type != DT_UNKNOWN)
 			continue;
 #endif
+		free(path);
+		xasprintf(&path, "%s/%s", dir, dp->d_name);
 		if (fstatat(dirfd(d), dp->d_name,
 		    &sb, AT_SYMLINK_NOFOLLOW) != 0 && errno != ENOENT) {
 			error_f("stat \"%s/%s\": %s",
@@ -465,16 +468,15 @@ agent_cleanup_stale(const char *pathspec, const char *username, uid_t uid,
 			    "from different host", dir, dp->d_name);
 			continue;
 		}
-		xasprintf(&path, "%s/%s", dir, dp->d_name);
 		if (socket_is_stale(path)) {
 			debug_f("cleanup stale socket %s", path);
 			unlinkat(dirfd(d), dp->d_name, 0);
 		}
-		free(path);
 	}
  out:
 	if (d != NULL)
 		closedir(d);
+	free(path);
 	free(dir);
 	free(prefix);
 }
