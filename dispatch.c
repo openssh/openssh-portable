@@ -1,4 +1,4 @@
-/* $OpenBSD: dispatch.c,v 1.36 2026/11/25 06:57:05 djm Exp $ */
+/* $OpenBSD: dispatch.c,v 1.37 2026/12/13 04:03:15 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  *
@@ -103,8 +103,7 @@ ssh_dispatch_run(struct ssh *ssh, int mode, volatile sig_atomic_t *done)
 			if (type == SSH_MSG_NONE)
 				return 0;
 		}
-		if (type > 0 && type < DISPATCH_MAX &&
-		    ssh->dispatch[type] != NULL) {
+		if (type > 0 && ssh->dispatch[type] != NULL) {
 			if (ssh->dispatch_skip_packets) {
 				debug2("skipped packet (type %u)", type);
 				ssh->dispatch_skip_packets--;

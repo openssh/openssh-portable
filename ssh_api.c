@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh_api.c,v 1.36 2026/12/12 12:02:12 djm Exp $ */
+/* $OpenBSD: ssh_api.c,v 1.37 2026/12/13 04:03:15 djm Exp $ */
 /*
  * Copyright (c) 2012 Markus Friedl.  All rights reserved.
  *
@@ -278,8 +278,7 @@ ssh_packet_next(struct ssh *ssh, u_char *typep)
 	for (;;) {
 		if ((r = ssh_packet_read_poll2(ssh, &type, &seqnr)) != 0)
 			return r;
-		if (type > 0 && type < DISPATCH_MAX &&
-		    type >= SSH2_MSG_KEXINIT && type <= SSH2_MSG_TRANSPORT_MAX &&
+		if (type >= SSH2_MSG_KEXINIT && type <= SSH2_MSG_TRANSPORT_MAX &&
 		    ssh->dispatch[type] != NULL) {
 			if ((r = (*ssh->dispatch[type])(type, seqnr, ssh)) != 0)
 				return r;
