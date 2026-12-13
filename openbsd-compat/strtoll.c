@@ -65,15 +65,15 @@ strtoll(const char *nptr, char **endptr, int base)
 	} while (isspace(c));
 	if (c == '-') {
 		neg = 1;
-		c = *s++;
+		c = (unsigned char) *s++;
 	} else {
 		neg = 0;
 		if (c == '+')
-			c = *s++;
+			c = (unsigned char) *s++;
 	}
 	if ((base == 0 || base == 16) &&
 	    c == '0' && (*s == 'x' || *s == 'X')) {
-		c = s[1];
+		c = (unsigned char) s[1];
 		s += 2;
 		base = 16;
 	}

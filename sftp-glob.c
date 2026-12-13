@@ -61,8 +61,9 @@ fudge_opendir(const char *path)
 }
 
 static struct dirent *
-fudge_readdir(struct SFTP_OPENDIR *od)
+fudge_readdir(void *od_arg)
 {
+	struct SFTP_OPENDIR *od = od_arg;
 	/* Solaris needs sizeof(dirent) + path length (see below) */
 	static char buf[sizeof(struct dirent) + MAXPATHLEN];
 	struct dirent *ret = (struct dirent *)buf;
@@ -111,8 +112,9 @@ fudge_readdir(struct SFTP_OPENDIR *od)
 }
 
 static void
-fudge_closedir(struct SFTP_OPENDIR *od)
+fudge_closedir(void *od_arg)
 {
+	struct SFTP_OPENDIR *od = od_arg;
 	sftp_free_dirents(od->dir);
 	free(od);
 }
@@ -153,8 +155,8 @@ sftp_glob(struct sftp_conn *conn, const char *pattern, int flags,
 	struct stat sb;
 
 	pglob->gl_opendir = fudge_opendir;
-	pglob->gl_readdir = (struct dirent *(*)(void *))fudge_readdir;
-	pglob->gl_closedir = (void (*)(void *))fudge_closedir;
+	pglob->gl_readdir = fudge_readdir;
+	pglob->gl_closedir = fudge_closedir;
 	pglob->gl_lstat = fudge_lstat;
 	pglob->gl_stat = fudge_stat;
 
