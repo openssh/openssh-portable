@@ -1,4 +1,4 @@
-/* $OpenBSD: scp.c,v 1.283 2026/12/01 10:22:39 djm Exp $ */
+/* $OpenBSD: scp.c,v 1.284 2026/12/13 04:29:04 djm Exp $ */
 /*
  * scp - secure remote copy.  This is basically patched BSD rcp which
  * uses ssh to do the data transfer (instead of using rcmd).
@@ -120,7 +120,8 @@
 
 extern char *__progname;
 
-#define COPY_BUFLEN	16384
+#define SSH_SCP_DISABLE_ENV	"SSH_SCP_DISABLE"
+#define COPY_BUFLEN		16384
 
 int do_cmd(char *, char *, char *, int, int, char *, int *, int *, pid_t *);
 int do_cmd2(char *, char *, int, char *, int, int);
@@ -629,6 +630,9 @@ main(int argc, char **argv)
 
 	if (iamremote)
 		mode = MODE_SCP;
+
+	if (mode == MODE_SCP && getenv(SSH_SCP_DISABLE_ENV) != NULL)
+		fatal("scp protocol is disabled by $%s", SSH_SCP_DISABLE_ENV);
 
 	if ((pwd = getpwuid(userid = getuid())) == NULL)
 		fatal("unknown user %u", (u_int) userid);
