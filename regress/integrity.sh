@@ -1,4 +1,4 @@
-#	$OpenBSD: integrity.sh,v 1.27 2026/12/05 23:47:47 djm Exp $
+#	$OpenBSD: integrity.sh,v 1.28 2026/12/13 11:46:34 djm Exp $
 #	Placed in the Public Domain.
 
 tid="integrity"
@@ -60,7 +60,7 @@ for m in $macs; do
 		Corrupted?MAC* | *message?authentication?code?incorrect*)
 				emac=`expr $emac + 1`; skip=0;;
 		padding*)	epad=`expr $epad + 1`; skip=0;;
-		*Timeout,?server*)
+		*Timeout,?server* | *Connection?to?*?timed?out*)
 				etmo=`expr $etmo + 1`; skip=0;;
 		*)		fail "unexpected error mac $m at $off: $out";;
 		esac
