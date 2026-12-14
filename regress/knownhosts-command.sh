@@ -1,4 +1,4 @@
-#	$OpenBSD: knownhosts-command.sh,v 1.6 2026/11/29 10:29:08 djm Exp $
+#	$OpenBSD: knownhosts-command.sh,v 1.7 2026/12/14 01:33:48 djm Exp $
 #	Placed in the Public Domain.
 
 tid="known hosts command "
@@ -37,6 +37,28 @@ exit 1
 _EOF
 chmod a+x $OBJ/knownhosts_command
 ${SSH} -F $OBJ/ssh_proxy x true && fail "ssh connect succeeded with bad exit"
+
+# Without HostKeyAlias the host is looked up as [127.0.0.1]:$PORT. A @revoked
+# entry without a port identifier applies to all ports on the host.
+grep -vi HostKeyAlias $OBJ/ssh_proxy > $OBJ/ssh_proxy_khc
+verbose "non-default port"
+cat > $OBJ/knownhosts_command << _EOF
+#!/bin/sh
+sed 's/^[^ ]*/[127.0.0.1]:$PORT/' $OBJ/known_hosts
+_EOF
+chmod a+x $OBJ/knownhosts_command
+${SSH} -F $OBJ/ssh_proxy_khc x true || fail "ssh connect failed with port"
+
+verbose "revoked without port"
+cat > $OBJ/knownhosts_command << _EOF
+#!/bin/sh
+sed 's/^[^ ]*/[127.0.0.1]:$PORT/' $OBJ/known_hosts
+sed 's/^[^ ]*/@revoked 127.0.0.1/' $OBJ/known_hosts
+_EOF
+chmod a+x $OBJ/knownhosts_command
+${SSH} -F $OBJ/ssh_proxy_khc x true && \
+    fail "ssh connect succeeded with key revoked without port"
+rm -f $OBJ/ssh_proxy_khc
 
 # A command that cannot be started must not be ignored, even when the
 # host key is known from elsewhere.
