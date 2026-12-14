@@ -1,4 +1,4 @@
-/* $OpenBSD: clientloop.c,v 1.439 2026/12/12 11:51:27 djm Exp $ */
+/* $OpenBSD: clientloop.c,v 1.440 2026/12/14 10:36:33 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1004,6 +1004,84 @@ client_repledge(void)
 	 */
 }
 
+/*
+ * Handle a remote forwarding global request reply: parse an allocated
+ * dynamic port if applicable, update or revoke channel forwarding
+ * permissions, and clear *rfwd on failure.
+ * Returns 0 on success, or -1 on failure (with an optional formatted
+ * error message in *errp).
+ */
+int
+client_confirm_remote_forward(struct ssh *ssh, int type, struct Forward *rfwd,
+    char **errp)
+{
+	u_int port;
+	int r;
+
+	if (errp != NULL)
+		*errp = NULL;
+	if (type != SSH2_MSG_REQUEST_SUCCESS)
+		goto fail;
+	if (rfwd->listen_path != NULL || rfwd->listen_port != 0)
+		return 0;
+	if ((r = sshpkt_get_u32(ssh, &port)) != 0)
+		fatal_fr(r, "parse packet");
+	if (port > 65535) {
+		error("Invalid allocated port %u for remote forward to %s:%d",
+		    port, rfwd->connect_path ? rfwd->connect_path :
+		    rfwd->connect_host, rfwd->connect_port);
+		goto fail;
+	}
+	rfwd->allocated_port = (int)port;
+	channel_update_permission(ssh, rfwd->handle, rfwd->allocated_port);
+	return 0;
+ fail:
+	channel_update_permission(ssh, rfwd->handle, -1);
+	if (errp != NULL) {
+		if (rfwd->listen_path != NULL) {
+			xasprintf(errp, "remote port forwarding failed for "
+			    "listen path %s", rfwd->listen_path);
+		} else {
+			xasprintf(errp, "remote port forwarding failed for "
+			    "listen port %d", rfwd->listen_port);
+		}
+	}
+	debug2_f("clearing registered forwarding for listen %d, connect %s:%d",
+	    rfwd->listen_port, rfwd->connect_path ? rfwd->connect_path :
+	    rfwd->connect_host, rfwd->connect_port);
+	free(rfwd->listen_host);
+	free(rfwd->listen_path);
+	free(rfwd->connect_host);
+	free(rfwd->connect_path);
+	memset(rfwd, 0, sizeof(*rfwd));
+	return -1;
+}
+
+static void
+cmdline_confirm_remote_forward(struct ssh *ssh, int type, uint32_t seq,
+    void *ctxt)
+{
+	struct Forward *rfwd = (struct Forward *)ctxt;
+	char *failmsg = NULL;
+
+	if (client_confirm_remote_forward(ssh, type, rfwd, &failmsg) != 0) {
+		logit("Warning: %s", failmsg);
+		free(failmsg);
+	} else if (rfwd->listen_path == NULL && rfwd->listen_port == 0) {
+		logit("Allocated port %u for remote forward to %s:%d",
+		    rfwd->allocated_port, rfwd->connect_path ?
+		    rfwd->connect_path : rfwd->connect_host,
+		    rfwd->connect_port);
+	} else {
+		logit("Forwarding port.");
+	}
+	free(rfwd->listen_host);
+	free(rfwd->listen_path);
+	free(rfwd->connect_host);
+	free(rfwd->connect_path);
+	free(rfwd);
+}
+
 static void
 process_cmdline(struct ssh *ssh)
 {
@@ -1115,13 +1193,21 @@ process_cmdline(struct ssh *ssh)
 				logit("Port forwarding failed.");
 				goto out;
 			}
+			logit("Forwarding port.");
 		} else {
-			if (channel_request_remote_forwarding(ssh, &fwd) < 0) {
+			struct Forward *rfwd;
+
+			if ((fwd.handle =
+			    channel_request_remote_forwarding(ssh, &fwd)) < 0) {
 				logit("Port forwarding failed.");
 				goto out;
 			}
+			rfwd = xmalloc(sizeof(*rfwd));
+			*rfwd = fwd;
+			memset(&fwd, 0, sizeof(fwd));
+			client_register_global_confirm(
+			    cmdline_confirm_remote_forward, rfwd);
 		}
-		logit("Forwarding port.");
 	}
 
 out:

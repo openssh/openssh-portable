@@ -1,4 +1,4 @@
-/* $OpenBSD: mux.c,v 1.124 2026/12/12 12:09:43 djm Exp $ */
+/* $OpenBSD: mux.c,v 1.125 2026/12/14 10:36:33 djm Exp $ */
 /*
  * Copyright (c) 2002-2008 Damien Miller <djm@openbsd.org>
  *
@@ -671,13 +671,11 @@ mux_confirm_remote_forward(struct ssh *ssh, int type, uint32_t seq, void *ctxt)
 	struct Forward *rfwd;
 	Channel *c;
 	struct sshbuf *out;
-	u_int port;
 	int r;
 
 	if ((c = channel_by_id(ssh, fctx->cid)) == NULL) {
 		/* no channel for reply */
 		error_f("unknown channel");
-		return;
 	}
 	if ((out = sshbuf_new()) == NULL)
 		fatal_f("sshbuf_new");
@@ -692,63 +690,34 @@ mux_confirm_remote_forward(struct ssh *ssh, int type, uint32_t seq, void *ctxt)
 	    type == SSH2_MSG_REQUEST_SUCCESS ? "success" : "failure",
 	    rfwd->listen_port, rfwd->connect_path ? rfwd->connect_path :
 	    rfwd->connect_host, rfwd->connect_port);
-	if (type == SSH2_MSG_REQUEST_SUCCESS) {
-		if (rfwd->listen_port == 0) {
-			if ((r = sshpkt_get_u32(ssh, &port)) != 0)
-				fatal_fr(r, "parse port");
-			if (port > 65535) {
-				fatal("Invalid allocated port %u for "
-				    "mux remote forward to %s:%d", port,
-				    rfwd->connect_host, rfwd->connect_port);
-			}
-			rfwd->allocated_port = (int)port;
-			debug("Allocated port %u for mux remote forward"
-			    " to %s:%d", rfwd->allocated_port,
-			    rfwd->connect_host, rfwd->connect_port);
-			if ((r = sshbuf_put_u32(out,
-			    MUX_S_REMOTE_PORT)) != 0 ||
-			    (r = sshbuf_put_u32(out, fctx->rid)) != 0 ||
-			    (r = sshbuf_put_u32(out,
-			    rfwd->allocated_port)) != 0)
-				fatal_fr(r, "reply");
-			channel_update_permission(ssh, rfwd->handle,
-			    rfwd->allocated_port);
-		} else {
-			reply_ok(out, fctx->rid);
-		}
-		goto out;
+	if (client_confirm_remote_forward(ssh, type, rfwd, &failmsg) != 0)
+		goto fail;
+	if (rfwd->listen_path == NULL && rfwd->listen_port == 0) {
+		debug("Allocated port %u for mux remote forward to %s:%d",
+		    rfwd->allocated_port, rfwd->connect_path ?
+		    rfwd->connect_path : rfwd->connect_host,
+		    rfwd->connect_port);
+		if ((r = sshbuf_put_u32(out, MUX_S_REMOTE_PORT)) != 0 ||
+		    (r = sshbuf_put_u32(out, fctx->rid)) != 0 ||
+		    (r = sshbuf_put_u32(out, rfwd->allocated_port)) != 0)
+			fatal_fr(r, "reply");
 	} else {
-		if (rfwd->listen_port == 0)
-			channel_update_permission(ssh, rfwd->handle, -1);
-		if (rfwd->listen_path != NULL)
-			xasprintf(&failmsg, "remote port forwarding failed for "
-			    "listen path %s", rfwd->listen_path);
-		else
-			xasprintf(&failmsg, "remote port forwarding failed for "
-			    "listen port %d", rfwd->listen_port);
-
-		debug2_f("clearing registered forwarding for listen %d, "
-		    "connect %s:%d", rfwd->listen_port,
-		    rfwd->connect_path ? rfwd->connect_path :
-		    rfwd->connect_host, rfwd->connect_port);
-
-		free(rfwd->listen_host);
-		free(rfwd->listen_path);
-		free(rfwd->connect_host);
-		free(rfwd->connect_path);
-		memset(rfwd, 0, sizeof(*rfwd));
+		reply_ok(out, fctx->rid);
 	}
+	goto out;
  fail:
 	error_f("%s", failmsg);
 	reply_error(out, MUX_S_FAILURE, fctx->rid, failmsg);
 	free(failmsg);
  out:
-	if ((r = sshbuf_put_stringb(c->output, out)) != 0)
-		fatal_fr(r, "enqueue");
+	if (c != NULL) {
+		if ((r = sshbuf_put_stringb(c->output, out)) != 0)
+			fatal_fr(r, "enqueue");
+		if (c->mux_pause <= 0)
+			fatal_f("mux_pause %d", c->mux_pause);
+		c->mux_pause = 0; /* start processing messages again */
+	}
 	sshbuf_free(out);
-	if (c->mux_pause <= 0)
-		fatal_f("mux_pause %d", c->mux_pause);
-	c->mux_pause = 0; /* start processing messages again */
 	free(fctx);
 }
 

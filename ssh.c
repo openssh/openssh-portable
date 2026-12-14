@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh.c,v 1.652 2026/12/05 00:42:45 djm Exp $ */
+/* $OpenBSD: ssh.c,v 1.653 2026/12/14 10:36:33 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1961,8 +1961,7 @@ ssh_confirm_remote_forward(struct ssh *ssh, int type, uint32_t seq, void *ctxt)
 {
 	struct rfwd_confirm_ctx *rctx = (struct rfwd_confirm_ctx *)ctxt;
 	struct Forward *rfwd;
-	u_int port;
-	int r;
+	char *failmsg = NULL;
 
 	if (rctx->fid < 0 || rctx->fid >= options.num_remote_forwards)
 		fatal_f("invalid forwarding ID %d", rctx->fid);
@@ -1977,49 +1976,17 @@ ssh_confirm_remote_forward(struct ssh *ssh, int type, uint32_t seq, void *ctxt)
 	    (rfwd->listen_path || rfwd->listen_host) ? ":" : "",
 	    rfwd->listen_port, rfwd->connect_path ? rfwd->connect_path :
 	    rfwd->connect_host, rfwd->connect_port);
-	if (rfwd->listen_path == NULL && rfwd->listen_port == 0) {
-		if (type == SSH2_MSG_REQUEST_SUCCESS) {
-			if ((r = sshpkt_get_u32(ssh, &port)) != 0)
-				fatal_fr(r, "parse packet");
-			if (port > 65535) {
-				error("Invalid allocated port %u for remote "
-				    "forward to %s:%d", port,
-				    rfwd->connect_host, rfwd->connect_port);
-				/* Ensure failure processing runs below */
-				type = SSH2_MSG_REQUEST_FAILURE;
-				channel_update_permission(ssh,
-				    rfwd->handle, -1);
-			} else {
-				rfwd->allocated_port = (int)port;
-				logit("Allocated port %u for remote "
-				    "forward to %s:%d",
-				    rfwd->allocated_port, rfwd->connect_path ?
-				    rfwd->connect_path : rfwd->connect_host,
-				    rfwd->connect_port);
-				channel_update_permission(ssh,
-				    rfwd->handle, rfwd->allocated_port);
-			}
-		} else {
-			channel_update_permission(ssh, rfwd->handle, -1);
-		}
-	}
 
-	if (type == SSH2_MSG_REQUEST_FAILURE) {
-		if (options.exit_on_forward_failure) {
-			if (rfwd->listen_path != NULL)
-				fatal("Error: remote port forwarding failed "
-				    "for listen path %s", rfwd->listen_path);
-			else
-				fatal("Error: remote port forwarding failed "
-				    "for listen port %d", rfwd->listen_port);
-		} else {
-			if (rfwd->listen_path != NULL)
-				logit("Warning: remote port forwarding failed "
-				    "for listen path %s", rfwd->listen_path);
-			else
-				logit("Warning: remote port forwarding failed "
-				    "for listen port %d", rfwd->listen_port);
-		}
+	if (client_confirm_remote_forward(ssh, type, rfwd, &failmsg) != 0) {
+		if (options.exit_on_forward_failure)
+			fatal("Error: %s", failmsg);
+		logit("Warning: %s", failmsg);
+		free(failmsg);
+	} else if (rfwd->listen_path == NULL && rfwd->listen_port == 0) {
+		logit("Allocated port %u for remote forward to %s:%d",
+		    rfwd->allocated_port, rfwd->connect_path ?
+		    rfwd->connect_path : rfwd->connect_host,
+		    rfwd->connect_port);
 	}
 	forwarding_success();
 }
