@@ -1,4 +1,4 @@
-/* $OpenBSD: sshconnect2.c,v 1.400 2026/12/14 07:27:14 djm Exp $ */
+/* $OpenBSD: sshconnect2.c,v 1.401 2026/12/14 08:08:15 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2008 Damien Miller.  All rights reserved.
@@ -1839,6 +1839,7 @@ pubkey_prepare(struct ssh *ssh, Authctxt *authctxt)
 			    options.identity_files[i]);
 			continue;
 		}
+		options.certificates[i] = NULL;
 		id = xcalloc(1, sizeof(*id));
 		id->agent_fd = -1;
 		id->key = key;
@@ -1919,6 +1920,8 @@ pubkey_prepare(struct ssh *ssh, Authctxt *authctxt)
 		/* If IdentitiesOnly set and key not found then don't use it */
 		if (!found && options.identities_only) {
 			TAILQ_REMOVE(&files, id, next);
+			sshkey_free(id->key);
+			free(id->filename);
 			freezero(id, sizeof(*id));
 		}
 	}
