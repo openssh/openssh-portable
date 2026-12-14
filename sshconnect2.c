@@ -1,4 +1,4 @@
-/* $OpenBSD: sshconnect2.c,v 1.397 2026/12/14 02:24:12 djm Exp $ */
+/* $OpenBSD: sshconnect2.c,v 1.398 2026/12/14 06:00:07 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2008 Damien Miller.  All rights reserved.
@@ -624,13 +624,14 @@ input_userauth_failure(int type, uint32_t seq, struct ssh *ssh)
 	Authctxt *authctxt = ssh->authctxt;
 	char *authlist = NULL;
 	u_char partial;
+	int r = SSH_ERR_INTERNAL_ERROR;
 
 	if (authctxt == NULL)
-		fatal("input_userauth_failure: no authentication context");
+		fatal_f("no authentication context");
 
-	if (sshpkt_get_cstring(ssh, &authlist, NULL) != 0 ||
-	    sshpkt_get_u8(ssh, &partial) != 0 ||
-	    sshpkt_get_end(ssh) != 0)
+	if ((r = sshpkt_get_cstring(ssh, &authlist, NULL)) != 0 ||
+	    (r = sshpkt_get_u8(ssh, &partial)) != 0 ||
+	    (r = sshpkt_get_end(ssh)) != 0)
 		goto out;
 
 	if (partial != 0) {
@@ -643,9 +644,10 @@ input_userauth_failure(int type, uint32_t seq, struct ssh *ssh)
 
 	userauth(ssh, authlist);
 	authlist = NULL;
+	r = 0;
  out:
 	free(authlist);
-	return 0;
+	return r;
 }
 
 /*
