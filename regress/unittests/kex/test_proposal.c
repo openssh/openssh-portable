@@ -1,4 +1,4 @@
-/* 	$OpenBSD: test_proposal.c,v 1.3 2026/12/14 07:51:41 djm Exp $ */
+/* 	$OpenBSD: test_proposal.c,v 1.4 2026/12/14 08:15:29 djm Exp $ */
 /*
  * Regress test KEX
  *
@@ -28,6 +28,7 @@
 void kex_proposal_tests(void);
 void kex_proposal_populate_tests(void);
 void kex_names_tests(void);
+void kex_names_valid_tests(void);
 
 #define CURVE25519 "curve25519-sha256@libssh.org"
 #define DHGEX1 "diffie-hellman-group-exchange-sha1"
@@ -120,6 +121,24 @@ kex_proposal_populate_tests(void)
 	free(ciphers);
 	free(macs);
 	free(hkalgs);
+}
+
+void
+kex_names_valid_tests(void)
+{
+	TEST_START("kex_names_valid");
+	ASSERT_INT_EQ(kex_names_valid(NULL), 0);
+	ASSERT_INT_EQ(kex_names_valid(""), 0);
+	ASSERT_INT_EQ(kex_names_valid(","), 0);
+	ASSERT_INT_EQ(kex_names_valid("curve25519-sha256"), 1);
+	ASSERT_INT_EQ(kex_names_valid("curve25519-sha256,not-a-kex"), 0);
+	ASSERT_INT_EQ(kex_names_valid(",curve25519-sha256"), 0);
+	ASSERT_INT_EQ(kex_names_valid(",not-a-kex"), 0);
+	ASSERT_INT_EQ(kex_names_valid("curve25519-sha256,"), 0);
+	ASSERT_INT_EQ(
+	    kex_names_valid("curve25519-sha256,,curve25519-sha256"), 0);
+	ASSERT_INT_EQ(kex_names_valid("curve25519-sha256,,not-a-kex"), 0);
+	TEST_DONE();
 }
 
 void
