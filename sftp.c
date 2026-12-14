@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp.c,v 1.274 2026/12/14 02:06:22 djm Exp $ */
+/* $OpenBSD: sftp.c,v 1.275 2026/12/14 02:16:43 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -2642,7 +2642,7 @@ int
 main(int argc, char **argv)
 {
 	int r, in, out, ch, err, tmp, port = -1, noisy = 0;
-	char *host = NULL, *user, *cp, **cpp, *file2 = NULL;
+	char *host = NULL, *user, **cpp, *file2 = NULL;
 	int debug_level = 0;
 	char *file1 = NULL, *sftp_server = NULL;
 	char *ssh_program = _PATH_SSH_PROGRAM, *sftp_direct = NULL;
