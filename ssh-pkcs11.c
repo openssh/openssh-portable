@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-pkcs11.c,v 1.80 2026/11/29 09:21:40 djm Exp $ */
+/* $OpenBSD: ssh-pkcs11.c,v 1.81 2026/12/14 02:21:32 djm Exp $ */
 /*
  * Copyright (c) 2010 Markus Friedl.  All rights reserved.
  * Copyright (c) 2014 Pedro Martelletto. All rights reserved.
@@ -681,7 +681,7 @@ pkcs11_sign_ecdsa(struct sshkey *key,
 		error("C_Sign failed: %lu", rv);
 		goto done;
 	}
-	if (slen < 64 || slen > 132 || slen % 2) {
+	if (slen < 64 || slen > 132 || slen % 2 || slen > (CK_ULONG)siglen) {
 		error_f("bad signature length: %lu", (u_long)slen);
 		goto done;
 	}
