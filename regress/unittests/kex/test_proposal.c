@@ -1,4 +1,4 @@
-/* 	$OpenBSD: test_proposal.c,v 1.2 2023/03/06 12:15:47 dtucker Exp $ */
+/* 	$OpenBSD: test_proposal.c,v 1.3 2026/12/14 07:51:41 djm Exp $ */
 /*
  * Regress test KEX
  *
@@ -27,6 +27,7 @@
 
 void kex_proposal_tests(void);
 void kex_proposal_populate_tests(void);
+void kex_names_tests(void);
 
 #define CURVE25519 "curve25519-sha256@libssh.org"
 #define DHGEX1 "diffie-hellman-group-exchange-sha1"
@@ -119,4 +120,50 @@ kex_proposal_populate_tests(void)
 	free(ciphers);
 	free(macs);
 	free(hkalgs);
+}
+
+void
+kex_names_tests(void)
+{
+	char *s;
+
+	TEST_START("kex_names_cat");
+	ASSERT_PTR_EQ(kex_names_cat(NULL, NULL), NULL);
+	s = kex_names_cat(NULL, "");
+	ASSERT_STRING_EQ(s, "");
+	free(s);
+	s = kex_names_cat("", "");
+	ASSERT_STRING_EQ(s, "");
+	free(s);
+	s = kex_names_cat(",", ",");
+	ASSERT_STRING_EQ(s, "");
+	free(s);
+	s = kex_names_cat("a,b", "b,c");
+	ASSERT_STRING_EQ(s, "a,b,c");
+	free(s);
+	s = kex_names_cat("curve25519-sha256",
+	    ",sntrup761x25519-sha512@openssh.com");
+	ASSERT_STRING_EQ(s,
+	    "curve25519-sha256,sntrup761x25519-sha512@openssh.com");
+	free(s);
+	s = kex_names_cat(",a,,b,", ",b,,c,");
+	ASSERT_STRING_EQ(s, "a,b,c");
+	free(s);
+	TEST_DONE();
+
+	TEST_START("kex_assemble_names");
+	s = xstrdup("+,sntrup761x25519-sha512@openssh.com");
+	ASSERT_INT_EQ(kex_assemble_names(&s, "curve25519-sha256",
+	    "curve25519-sha256,sntrup761x25519-sha512@openssh.com"), 0);
+	ASSERT_STRING_EQ(s,
+	    "curve25519-sha256,sntrup761x25519-sha512@openssh.com");
+	free(s);
+	s = xstrdup("^,sntrup761x25519-sha512@openssh.com");
+	ASSERT_INT_EQ(kex_assemble_names(&s,
+	    "curve25519-sha256,sntrup761x25519-sha512@openssh.com",
+	    "curve25519-sha256,sntrup761x25519-sha512@openssh.com"), 0);
+	ASSERT_STRING_EQ(s,
+	    "sntrup761x25519-sha512@openssh.com,curve25519-sha256");
+	free(s);
+	TEST_DONE();
 }
