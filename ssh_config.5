@@ -33,7 +33,7 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.\" $OpenBSD: ssh_config.5,v 1.443 2026/12/14 01:33:22 djm Exp $
+.\" $OpenBSD: ssh_config.5,v 1.444 2026/12/14 04:38:04 djm Exp $
 .Dd $Mdocdate: December 14 2026 $
 .Dt SSH_CONFIG 5
 .Os
@@ -349,8 +349,7 @@ If this option is set to
 no keys are added to the agent.
 Alternately, this option may be specified as a time interval
 using the format described in the
-.Sx TIME FORMATS
-section of
+TIME FORMATS section of
 .Xr sshd_config 5
 to specify the key's lifetime in
 .Xr ssh-agent 1 ,
@@ -557,8 +556,8 @@ wildcard characters.
 The timeout value
 .Dq interval
 is specified in seconds or may use any of the units documented in the
-.Sx TIME FORMATS
-section.
+TIME FORMATS section of
+.Xr sshd_config 5 .
 For example,
 .Dq session=5m
 would cause interactive sessions to terminate after five minutes of
@@ -975,8 +974,7 @@ option is also enabled.
 .It Cm ForwardX11Timeout
 Specify a timeout for untrusted X11 forwarding
 using the format described in the
-.Sx TIME FORMATS
-section of
+TIME FORMATS section of
 .Xr sshd_config 5 .
 X11 connections received by
 .Xr ssh 1
@@ -1400,8 +1398,7 @@ and
 This command is executed after the files have been read.
 It may write host key lines to standard output in identical format to the
 usual files (described in the
-.Sx VERIFYING HOST KEYS
-section in
+VERIFYING HOST KEYS section in
 .Xr ssh 1 ) .
 Arguments to
 .Cm KnownHostsCommand
@@ -2294,8 +2291,7 @@ is set, as the host is then identified by the alias and not by the name
 that the records are published for.
 .Pp
 See also
-.Sx VERIFYING HOST KEYS
-in
+VERIFYING HOST KEYS in
 .Xr ssh 1 .
 .It Cm VersionAddendum
 Optionally specifies additional text to append to the SSH protocol banner
