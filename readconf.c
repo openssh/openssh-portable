@@ -1,4 +1,4 @@
-/* $OpenBSD: readconf.c,v 1.430 2026/12/07 23:55:57 job Exp $ */
+/* $OpenBSD: readconf.c,v 1.431 2026/12/14 07:11:48 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1745,7 +1745,7 @@ parse_pubkey_algos:
 			    filename, linenum, arg ? arg : "<NONE>");
 			goto out;
 		}
-		if (*log_facility_ptr == -1)
+		if (*activep && *log_facility_ptr == SYSLOG_FACILITY_NOT_SET)
 			*log_facility_ptr = (SyslogFacility) value;
 		break;
 
