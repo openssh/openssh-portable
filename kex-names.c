@@ -1,4 +1,4 @@
-/* $OpenBSD: kex-names.c,v 1.12 2026/12/14 07:51:23 djm Exp $ */
+/* $OpenBSD: kex-names.c,v 1.13 2026/12/14 08:13:06 djm Exp $ */
 /*
  * Copyright (c) 2000, 2001 Markus Friedl.  All rights reserved.
  *
@@ -168,8 +168,7 @@ kex_names_valid(const char *names)
 		return 0;
 	if ((s = cp = strdup(names)) == NULL)
 		return 0;
-	for ((p = strsep(&cp, ",")); p && *p != '\0';
-	    (p = strsep(&cp, ","))) {
+	for ((p = strsep(&cp, ",")); p != NULL; (p = strsep(&cp, ","))) {
 		if (kex_alg_by_name(p) == NULL) {
 			error("Unsupported KEX algorithm \"%.100s\"", p);
 			free(s);
