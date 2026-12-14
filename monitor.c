@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.276 2026/12/12 12:13:17 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.277 2026/12/14 07:20:13 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -1124,7 +1124,7 @@ int
 mm_answer_bsdauthquery(struct ssh *ssh, int sock, struct sshbuf *m)
 {
 	char *name, *infotxt;
-	u_int numprompts, *echo_on, success;
+	u_int i, numprompts, *echo_on, success;
 	char **prompts;
 	int r;
 
@@ -1149,6 +1149,8 @@ mm_answer_bsdauthquery(struct ssh *ssh, int sock, struct sshbuf *m)
 	if (success) {
 		free(name);
 		free(infotxt);
+		for (i = 0; i < numprompts; i++)
+			free(prompts[i]);
 		free(prompts);
 		free(echo_on);
 	}
