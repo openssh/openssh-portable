@@ -1,4 +1,4 @@
-/* $OpenBSD: sshconnect2.c,v 1.398 2026/12/14 06:00:07 djm Exp $ */
+/* $OpenBSD: sshconnect2.c,v 1.399 2026/12/14 07:22:33 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2008 Damien Miller.  All rights reserved.
@@ -2187,10 +2187,16 @@ ssh_keysign(struct ssh *ssh, struct sshkey *key, u_char **sigp, size_t *lenp,
 	}
 	if (pipe(from) == -1) {
 		error_f("pipe: %s", strerror(errno));
+		close(to[0]);
+		close(to[1]);
 		return -1;
 	}
 	if ((pid = fork()) == -1) {
 		error_f("fork: %s", strerror(errno));
+		close(to[0]);
+		close(to[1]);
+		close(from[0]);
+		close(from[1]);
 		return -1;
 	}
 	osigchld = ssh_signal(SIGCHLD, SIG_DFL);
