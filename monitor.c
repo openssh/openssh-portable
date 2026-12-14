@@ -956,15 +956,6 @@ mm_answer_pwnamallow(struct ssh *ssh, int sock, struct sshbuf *m)
 		cleanup_exit(EXIT_CONFIG_REFUSED);
 	}
 
-#ifdef USE_PAM
-	/*
-	 * Start PAM for invalid users too, so that password and
-	 * keyboard-interactive authentication behave the same for them.
-	 */
-	if (options.use_pam)
-		start_pam(ssh);
-#endif
-
 	/* Send active options to unpriv */
 	mm_encode_server_options(m);
 
@@ -986,8 +977,10 @@ mm_answer_pwnamallow(struct ssh *ssh, int sock, struct sshbuf *m)
 	monitor_permit(mon_dispatch, MONITOR_REQ_AUTH2_READ_BANNER, 1);
 
 #ifdef USE_PAM
-	if (options.use_pam)
+	if (options.use_pam) {
+		start_pam(ssh);
 		monitor_permit(mon_dispatch, MONITOR_REQ_PAM_INIT_CTX, 1);
+	}
 #endif
 
 	return (0);
