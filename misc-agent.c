@@ -1,4 +1,4 @@
-/* $OpenBSD: misc-agent.c,v 1.12 2026/12/13 04:11:12 djm Exp $ */
+/* $OpenBSD: misc-agent.c,v 1.13 2026/12/14 02:18:22 djm Exp $ */
 /*
  * Copyright (c) 2025 Damien Miller <djm@mindrot.org>
  *
@@ -443,9 +443,12 @@ agent_cleanup_stale(const char *pathspec, const char *username, uid_t uid,
 		free(path);
 		xasprintf(&path, "%s/%s", dir, dp->d_name);
 		if (fstatat(dirfd(d), dp->d_name,
-		    &sb, AT_SYMLINK_NOFOLLOW) != 0 && errno != ENOENT) {
-			error_f("stat \"%s/%s\": %s",
-			    dir, dp->d_name, strerror(errno));
+		    &sb, AT_SYMLINK_NOFOLLOW) != 0) {
+			/* entry may have been removed since readdir */
+			if (errno != ENOENT) {
+				error_f("stat \"%s/%s\": %s",
+				    dir, dp->d_name, strerror(errno));
+			}
 			continue;
 		}
 		if (!S_ISSOCK(sb.st_mode))
