@@ -1,4 +1,4 @@
-/* $OpenBSD: sshconnect2.c,v 1.399 2026/12/14 07:22:33 djm Exp $ */
+/* $OpenBSD: sshconnect2.c,v 1.400 2026/12/14 07:27:14 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2008 Damien Miller.  All rights reserved.
@@ -765,15 +765,27 @@ userauth_gssapi(struct ssh *ssh)
 {
 	Authctxt *authctxt = (Authctxt *)ssh->authctxt;
 	Gssctxt *gssctxt = NULL;
-	OM_uint32 min;
+	OM_uint32 maj, min;
 	int r, ok = 0;
 	gss_OID mech = NULL;
 
 	/* Try one GSSAPI method at a time, rather than sending them all at
 	 * once. */
 
+	if (authctxt->gss_supported_mechs == NULL) {
+		maj = gss_indicate_mechs(&min, &authctxt->gss_supported_mechs);
+		if (GSS_ERROR(maj)) {
+			debug_f("gss_indicate_mechs failed");
+			if (authctxt->gss_supported_mechs != NULL) {
+				gss_release_oid_set(&min,
+				    &authctxt->gss_supported_mechs);
+				authctxt->gss_supported_mechs = NULL;
+			}
+			return 0;
+		}
+	}
 	if (authctxt->gss_supported_mechs == NULL)
-		gss_indicate_mechs(&min, &authctxt->gss_supported_mechs);
+		return 0;
 
 	/* Check to see whether the mechanism is usable before we offer it */
 	while (authctxt->mech_tried < authctxt->gss_supported_mechs->count &&
