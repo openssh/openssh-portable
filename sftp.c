@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp.c,v 1.272 2026/12/12 12:24:09 djm Exp $ */
+/* $OpenBSD: sftp.c,v 1.273 2026/12/14 02:03:59 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -2758,10 +2758,11 @@ main(int argc, char **argv)
 			global_rflag = 1;
 			break;
 		case 'R':
-			num_requests = strtol(optarg, &cp, 10);
-			if (num_requests == 0 || *cp != '\0')
-				fatal("Invalid number of requests \"%s\"",
-				    optarg);
+			llv = strtonum(optarg, 1, 256 * 1024, &errstr);
+			if (errstr != NULL)
+				fatal("Invalid number of requests \"%s\": %s",
+				    optarg, errstr);
+			num_requests = (size_t)llv;
 			break;
 		case 's':
 			sftp_server = optarg;
