@@ -1,4 +1,4 @@
-/* $OpenBSD: channels.c,v 1.496 2026/12/12 09:27:38 djm Exp $ */
+/* $OpenBSD: channels.c,v 1.497 2026/12/14 01:56:31 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -5854,7 +5854,7 @@ x11_request_forwarding_with_spoofing(struct ssh *ssh, int client_session_id,
 	}
 
 	/* Convert the fake data into hex. */
-	new_data = tohex(sc->x11_fake_data, data_len);
+	new_data = tohex(sc->x11_fake_data, sc->x11_fake_data_len);
 
 	/* Send the request packet. */
 	channel_request_start(ssh, client_session_id, "x11-req", want_reply);
