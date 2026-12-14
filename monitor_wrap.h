@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor_wrap.h,v 1.55 2026/05/31 11:30:50 djm Exp $ */
+/* $OpenBSD: monitor_wrap.h,v 1.56 2026/12/14 22:00:38 markus Exp $ */
 
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
@@ -49,7 +49,7 @@ DH *mm_choose_dh(int, int, int);
 void mm_sshkey_setcompat(struct ssh *);
 int mm_sshkey_sign(struct ssh *, struct sshkey *, u_char **, size_t *,
     const u_char *, size_t, const char *, const char *,
-    const char *, u_int compat);
+    const char *, u_int compat, const struct sshbuf *);
 void mm_inform_authserv(char *, char *);
 struct passwd *mm_getpwnamallow(struct ssh *, const char *);
 char *mm_auth2_read_banner(void);

@@ -1,4 +1,4 @@
-/* $OpenBSD: auth.h,v 1.111 2026/09/16 00:16:52 djm Exp $ */
+/* $OpenBSD: auth.h,v 1.112 2026/12/14 22:00:38 markus Exp $ */
 
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
@@ -211,7 +211,8 @@ struct sshkey	*get_hostkey_public_by_type(int, int, struct ssh *);
 struct sshkey	*get_hostkey_private_by_type(int, int, struct ssh *);
 int	 get_hostkey_index(struct sshkey *, int, struct ssh *);
 int	 sshd_hostkey_sign(struct ssh *, struct sshkey *, struct sshkey *,
-    u_char **, size_t *, const u_char *, size_t, const char *);
+    u_char **, size_t *, const u_char *, size_t, const char *,
+    const struct sshbuf *);
 
 /* Key / cert options linkage to auth layer */
 int	 auth_activate_options(struct ssh *, struct sshauthopt *);
