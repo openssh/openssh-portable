@@ -6,7 +6,7 @@ cp $OBJ/sshd_proxy $OBJ/sshd_proxy_bak
 
 # start after kex and corrupt at different offsets
 tries=10
-startoffset=6200
+startoffset=8192
 macs=`${SSH} -Q mac`
 # The following are not MACs, but ciphers with integrated integrity. They are
 # handled specially below.
@@ -19,6 +19,8 @@ macs="$macs `${SSH} -Q cipher-auth`"
 
 # sshd-command for proxy (see test-exec.sh)
 cmd="$SUDO env SSH_SK_HELPER="$SSH_SK_HELPER" sh ${OBJ}/sshd-log-wrapper.sh -i -f $OBJ/sshd_proxy"
+
+increase_datafile_size 16384
 
 for m in $macs; do
 	trace "test $tid: mac $m"
@@ -48,7 +50,7 @@ for m in $macs; do
 		verbose "test $tid: $m @$off"
 		${SSH} $macopt -F $OBJ/ssh_proxy -o "$pxy" \
 		    -oServerAliveInterval=1 -oServerAliveCountMax=30 \
-		    999.999.999.999 'printf "%4096s" " "' >/dev/null
+		    999.999.999.999 "cat $DATA" >/dev/null
 		if [ $? -eq 0 ]; then
 			fail "ssh -m $m succeeds with bit-flip at $off"
 		fi
