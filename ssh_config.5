@@ -33,8 +33,8 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.\" $OpenBSD: ssh_config.5,v 1.442 2026/12/12 11:51:27 djm Exp $
-.Dd $Mdocdate: December 12 2026 $
+.\" $OpenBSD: ssh_config.5,v 1.443 2026/12/14 01:33:22 djm Exp $
+.Dd $Mdocdate: December 14 2026 $
 .Dt SSH_CONFIG 5
 .Os
 .Sh NAME
@@ -1414,6 +1414,10 @@ host key for the requested host name and, if
 .Cm CheckHostIP
 is enabled, one more time to obtain the host key matching the server's
 address.
+When connecting to a port other than the default, it is additionally invoked
+for the host name (and address, if
+.Cm CheckHostIP
+is enabled) without the port, to find keys marked as revoked.
 If the command cannot be executed, exits abnormally or returns a non-zero
 exit status then the connection is terminated.
 .It Cm LocalCommand
@@ -2282,6 +2286,12 @@ need to confirm new host keys according to the
 option.
 The default is
 .Cm no .
+.Pp
+SSHFP records are looked up for the name of the host being connected to.
+No lookup is made if
+.Cm HostKeyAlias
+is set, as the host is then identified by the alias and not by the name
+that the records are published for.
 .Pp
 See also
 .Sx VERIFYING HOST KEYS

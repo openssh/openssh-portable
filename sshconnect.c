@@ -1,4 +1,4 @@
-/* $OpenBSD: sshconnect.c,v 1.400 2026/12/12 12:17:04 djm Exp $ */
+/* $OpenBSD: sshconnect.c,v 1.401 2026/12/14 01:33:22 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -65,8 +65,6 @@ struct sshkey *previous_host_key = NULL;
  * from multiplexing clients.
  */
 int hostkey_untrusted = 0;
-
-static int matching_host_key_dns = 0;
 
 static volatile pid_t proxy_command_pid = 0;
 
@@ -1048,6 +1046,25 @@ load_hostkeys_command(struct hostkeys *hostkeys, const char *command_template,
 	free(keytext);
 }
 
+static void
+load_hostkeys_all(struct hostkeys *hostkeys, const char *host,
+    char **user_hostfiles, u_int num_user_hostfiles,
+    char **system_hostfiles, u_int num_system_hostfiles,
+    const char *hostfile_command, const char *invocation,
+    const struct ssh_conn_info *cinfo, const struct sshkey *host_key)
+{
+	u_int i;
+
+	for (i = 0; i < num_user_hostfiles; i++)
+		load_hostkeys(hostkeys, host, user_hostfiles[i], 0);
+	for (i = 0; i < num_system_hostfiles; i++)
+		load_hostkeys(hostkeys, host, system_hostfiles[i], 0);
+	if (hostfile_command != NULL) {
+		load_hostkeys_command(hostkeys, hostfile_command,
+		    invocation, cinfo, host_key, host);
+	}
+}
+
 /*
  * check whether the supplied host key is valid, return -1 if the key
  * is not valid. user_hostfile[0] will not be updated if 'readonly' is true.
@@ -1061,21 +1078,22 @@ check_host_key(char *hostname, const struct ssh_conn_info *cinfo,
     struct sshkey *host_key, int readonly, int clobber_port,
     char **user_hostfiles, u_int num_user_hostfiles,
     char **system_hostfiles, u_int num_system_hostfiles,
-    const char *hostfile_command)
+    const char *hostfile_command, int dns_checked, int dns_match,
+    int dns_trusted)
 {
 	HostStatus host_status = -1, ip_status = -1;
 	struct sshkey *raw_key = NULL;
-	char *ip = NULL, *host = NULL;
+	char *ip = NULL, *host = NULL, *noport_ip = NULL;
 	char hostline[1000], *hostp, *fp, *ra;
 	char msg[1024];
 	const char *type, *fail_reason = NULL;
 	const struct hostkey_entry *host_found = NULL, *ip_found = NULL;
 	int len, cancelled_forwarding = 0, confirmed;
 	int local = sockaddr_is_local(hostaddr);
-	int r, want_cert = sshkey_is_cert(host_key), host_ip_differ = 0;
+	int r = -1, want_cert = sshkey_is_cert(host_key), host_ip_differ = 0;
 	int hostkey_trusted = 0; /* Known or explicitly accepted by user */
-	struct hostkeys *host_hostkeys, *ip_hostkeys, *noport_hostkeys = NULL;
-	u_int i;
+	struct hostkeys *host_hostkeys, *ip_hostkeys = NULL;
+	struct hostkeys *revoked_hostkeys = NULL;
 
 	/*
 	 * Force accepting of the host key for loopback/localhost. The
@@ -1120,58 +1138,64 @@ check_host_key(char *hostname, const struct ssh_conn_info *cinfo,
 		options.check_host_ip = 0;
 
 	host_hostkeys = init_hostkeys();
-	for (i = 0; i < num_user_hostfiles; i++)
-		load_hostkeys(host_hostkeys, host, user_hostfiles[i], 0);
-	for (i = 0; i < num_system_hostfiles; i++)
-		load_hostkeys(host_hostkeys, host, system_hostfiles[i], 0);
-	if (hostfile_command != NULL && !clobber_port) {
-		load_hostkeys_command(host_hostkeys, hostfile_command,
-		    "HOSTNAME", cinfo, host_key, host);
+	load_hostkeys_all(host_hostkeys, host, user_hostfiles,
+	    num_user_hostfiles, system_hostfiles, num_system_hostfiles,
+	    clobber_port ? NULL : hostfile_command, "HOSTNAME", cinfo,
+	    host_key);
+
+	/*
+	 * Load the keys for the address unconditionally, even if we were
+	 * offered a certificate: they are needed to check for revoked keys
+	 * and if the certificate doesn't match a CA and we downgrade to the
+	 * plain key at "retry" below.
+	 */
+	if (options.check_host_ip) {
+		ip_hostkeys = init_hostkeys();
+		load_hostkeys_all(ip_hostkeys, ip, user_hostfiles,
+		    num_user_hostfiles, system_hostfiles, num_system_hostfiles,
+		    clobber_port ? NULL : hostfile_command, "ADDRESS", cinfo,
+		    host_key);
 	}
 
 	/*
 	 * Entries without a port identifier apply to all ports on the host
 	 * (see HOST_NEW below), so also load these to check for revoked keys.
 	 */
-	if (options.host_key_alias == NULL && port != 0 &&
-	    port != SSH_DEFAULT_PORT && !clobber_port) {
-		noport_hostkeys = init_hostkeys();
-		for (i = 0; i < num_user_hostfiles; i++)
-			load_hostkeys(noport_hostkeys, hostname,
-			    user_hostfiles[i], 0);
-		for (i = 0; i < num_system_hostfiles; i++)
-			load_hostkeys(noport_hostkeys, hostname,
-			    system_hostfiles[i], 0);
-	}
-
-	/*
-	 * Load the keys for the address unconditionally, even if we were
-	 * offered a certificate: they are needed if the certificate doesn't
-	 * match a CA and we downgrade to the plain key at "retry" below.
-	 */
-	ip_hostkeys = NULL;
-	if (options.check_host_ip) {
-		ip_hostkeys = init_hostkeys();
-		for (i = 0; i < num_user_hostfiles; i++)
-			load_hostkeys(ip_hostkeys, ip, user_hostfiles[i], 0);
-		for (i = 0; i < num_system_hostfiles; i++)
-			load_hostkeys(ip_hostkeys, ip, system_hostfiles[i], 0);
-		if (hostfile_command != NULL && !clobber_port) {
-			load_hostkeys_command(ip_hostkeys, hostfile_command,
-			    "ADDRESS", cinfo, host_key, ip);
+	if (port != 0 && port != SSH_DEFAULT_PORT && !clobber_port &&
+	    (options.host_key_alias == NULL || options.check_host_ip)) {
+		revoked_hostkeys = init_hostkeys();
+		if (options.host_key_alias == NULL) {
+			load_hostkeys_all(revoked_hostkeys, hostname,
+			    user_hostfiles, num_user_hostfiles,
+			    system_hostfiles, num_system_hostfiles,
+			    hostfile_command, "HOSTNAME", cinfo, host_key);
+		}
+		if (options.check_host_ip) {
+			get_hostfile_hostname_ipaddr(hostname, hostaddr, 0,
+			    NULL, &noport_ip);
+			if (options.host_key_alias != NULL ||
+			    strcmp(hostname, noport_ip) != 0) {
+				load_hostkeys_all(revoked_hostkeys, noport_ip,
+				    user_hostfiles, num_user_hostfiles,
+				    system_hostfiles, num_system_hostfiles,
+				    hostfile_command, "ADDRESS", cinfo,
+				    host_key);
+			}
+			free(noport_ip);
+			noport_ip = NULL;
 		}
 	}
 
  retry:
+	/* Reload these as they may have changed on cert->key downgrade */
+	want_cert = sshkey_is_cert(host_key);
+	type = sshkey_type(host_key);
+
 	if (!hostkey_accepted_by_hostkeyalgs(host_key)) {
 		error("host key %s not permitted by HostkeyAlgorithms",
 		    sshkey_ssh_name(host_key));
 		goto fail;
 	}
-
-	/* Reload these as they may have changed on cert->key downgrade */
-	want_cert = sshkey_is_cert(host_key);
-	type = sshkey_type(host_key);
 
 	/*
 	 * Check if the host key is present in the user's list of known
@@ -1180,11 +1204,38 @@ check_host_key(char *hostname, const struct ssh_conn_info *cinfo,
 	host_status = check_key_in_hostkeys(host_hostkeys, host_key,
 	    &host_found);
 	/* A revocation without a port identifier overrides any other match */
-	if (noport_hostkeys != NULL && check_key_in_hostkeys(noport_hostkeys,
-	    host_key, NULL) == HOST_REVOKED) {
+	if (revoked_hostkeys != NULL &&
+	    check_key_in_hostkeys(revoked_hostkeys, host_key,
+	    NULL) == HOST_REVOKED) {
 		debug("host key revoked without port identifier");
 		host_status = HOST_REVOKED;
 		host_found = NULL;
+	}
+	/*
+	 * A key that is revoked for the address must never be accepted,
+	 * regardless of what is recorded for the hostname. Unlike the
+	 * address check below, this also applies to certificates and the
+	 * CA keys that signed them.
+	 */
+	if (ip_hostkeys != NULL &&
+	    check_key_in_hostkeys(ip_hostkeys, host_key, NULL) == HOST_REVOKED) {
+		debug("host key revoked for address %s", ip);
+		host_status = HOST_REVOKED;
+		host_found = NULL;
+	}
+
+	/*
+	 * A secure DNS match is implicitly trusted unless the key is
+	 * marked as revoked in known_hosts.
+	 */
+	if (dns_trusted && host_status != HOST_REVOKED) {
+		if (options.update_hostkeys != 0) {
+			options.update_hostkeys = 0;
+			debug3_f("host key verified by DNS; "
+			    "disabling UpdateHostkeys");
+		}
+		r = 0;
+		goto out;
 	}
 
 	/*
@@ -1203,12 +1254,6 @@ check_host_key(char *hostname, const struct ssh_conn_info *cinfo,
 	if (!want_cert && ip_hostkeys != NULL) {
 		ip_status = check_key_in_hostkeys(ip_hostkeys, host_key,
 		    &ip_found);
-		/*
-		 * A key that is revoked for the address must never be
-		 * accepted, regardless of what is recorded for the hostname.
-		 */
-		if (ip_status == HOST_REVOKED)
-			host_status = HOST_REVOKED;
 		if (host_status == HOST_CHANGED &&
 		    (ip_status != HOST_CHANGED ||
 		    (ip_found != NULL &&
@@ -1294,7 +1339,7 @@ check_host_key(char *hostname, const struct ssh_conn_info *cinfo,
 			    host_key, ROQUIET, 1,
 			    user_hostfiles, num_user_hostfiles,
 			    system_hostfiles, num_system_hostfiles,
-			    hostfile_command) == 0) {
+			    hostfile_command, 0, 0, 0) == 0) {
 				debug("found matching key w/out port");
 				break;
 			}
@@ -1335,11 +1380,10 @@ check_host_key(char *hostname, const struct ssh_conn_info *cinfo,
 			    type, fp);
 			if (options.visual_host_key)
 				xextendf(&msg1, "\n", "%s", ra);
-			if (options.verify_host_key_dns) {
+			if (dns_checked) {
 				xextendf(&msg1, "\n",
 				    "%s host key fingerprint found in DNS.",
-				    matching_host_key_dns ?
-				    "Matching" : "No matching");
+				    dns_match ? "Matching" : "No matching");
 			}
 			/* msg2 informs for other names matching this key */
 			if ((msg2 = other_hostkeys_message(host, ip, host_key,
@@ -1393,6 +1437,8 @@ check_host_key(char *hostname, const struct ssh_conn_info *cinfo,
 			    "list of known hosts.", hostp, type);
 		break;
 	case HOST_REVOKED:
+		if (readonly == ROQUIET)
+			goto fail;
 		error("@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@");
 		error("@       WARNING: REVOKED HOST KEY DETECTED!               @");
 		error("@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@");
@@ -1542,7 +1588,7 @@ check_host_key(char *hostname, const struct ssh_conn_info *cinfo,
 	}
 
 	if (options.check_host_ip && host_status != HOST_CHANGED &&
-	    ip_status == HOST_CHANGED) {
+	    host_status != HOST_REVOKED && ip_status == HOST_CHANGED) {
 		snprintf(msg, sizeof(msg),
 		    "Warning: the %s host key for '%.200s' "
 		    "differs from the key for the IP address '%.128s'"
@@ -1576,16 +1622,8 @@ check_host_key(char *hostname, const struct ssh_conn_info *cinfo,
 		options.update_hostkeys = 0;
 	}
 
-	sshkey_free(raw_key);
-	free(ip);
-	free(host);
-	if (host_hostkeys != NULL)
-		free_hostkeys(host_hostkeys);
-	if (ip_hostkeys != NULL)
-		free_hostkeys(ip_hostkeys);
-	if (noport_hostkeys != NULL)
-		free_hostkeys(noport_hostkeys);
-	return 0;
+	r = 0;
+	goto out;
 
 fail:
 	if (want_cert && host_status != HOST_REVOKED && !clobber_port) {
@@ -1603,6 +1641,8 @@ fail:
 		host_key = raw_key;
 		goto retry;
 	}
+	r = -1;
+out:
 	sshkey_free(raw_key);
 	free(ip);
 	free(host);
@@ -1610,55 +1650,9 @@ fail:
 		free_hostkeys(host_hostkeys);
 	if (ip_hostkeys != NULL)
 		free_hostkeys(ip_hostkeys);
-	if (noport_hostkeys != NULL)
-		free_hostkeys(noport_hostkeys);
-	return -1;
-}
-
-/*
- * Check whether the known_hosts files (or KnownHostsCommand) mark the host
- * key as @revoked for this host. As in check_host_key(), the host is looked
- * up with the port identifier and, if that is not the default, without it.
- * Returns 1 if the key is revoked, 0 otherwise.
- */
-static int
-host_key_revoked_in_hostfiles(char *hostname, struct sockaddr *hostaddr,
-    const struct ssh_conn_info *cinfo, struct sshkey *host_key)
-{
-	struct hostkeys *hostkeys;
-	char *host = NULL;
-	u_short port = options.port;
-	u_int i;
-	int revoked = 0;
-
-	hostkeys = init_hostkeys();
-	for (;;) {
-		get_hostfile_hostname_ipaddr(hostname, hostaddr, port,
-		    &host, NULL);
-		for (i = 0; i < options.num_user_hostfiles; i++)
-			load_hostkeys(hostkeys, host,
-			    options.user_hostfiles[i], 0);
-		for (i = 0; i < options.num_system_hostfiles; i++)
-			load_hostkeys(hostkeys, host,
-			    options.system_hostfiles[i], 0);
-		if (options.known_hosts_command != NULL && port != 0) {
-			load_hostkeys_command(hostkeys,
-			    options.known_hosts_command, "HOSTNAME", cinfo,
-			    host_key, host);
-		}
-		free(host);
-		if (options.host_key_alias != NULL || port == 0 ||
-		    port == SSH_DEFAULT_PORT)
-			break;
-		port = 0; /* retry without port identifier */
-	}
-	if (check_key_in_hostkeys(hostkeys, host_key, NULL) == HOST_REVOKED) {
-		debug_f("%s host key for %s is marked as revoked in known_hosts",
-		    sshkey_type(host_key), hostname);
-		revoked = 1;
-	}
-	free_hostkeys(hostkeys);
-	return revoked;
+	if (revoked_hostkeys != NULL)
+		free_hostkeys(revoked_hostkeys);
+	return r;
 }
 
 /* returns 0 if key verifies or -1 if key does NOT verify */
@@ -1668,6 +1662,7 @@ verify_host_key(char *host, struct sockaddr *hostaddr, struct sshkey *host_key,
 {
 	u_int i;
 	int r = -1, flags = 0;
+	int dns_checked = 0, dns_match = 0, dns_trusted = 0;
 	char valid[64], *fp = NULL, *cafp = NULL;
 	struct sshkey *plain = NULL;
 
@@ -1731,32 +1726,35 @@ verify_host_key(char *host, struct sockaddr *hostaddr, struct sshkey *host_key,
 		}
 	}
 
-	if (options.verify_host_key_dns) {
+	/*
+	 * SSHFP records are published for the name we connect to. If
+	 * HostKeyAlias is set then the host is identified by the alias
+	 * instead, and the records of the other name say nothing about
+	 * its key.
+	 */
+	if (options.verify_host_key_dns && options.host_key_alias != NULL) {
+		debug("skipped DNS lookup: HostKeyAlias is set");
+	} else if (options.verify_host_key_dns) {
 		/*
 		 * XXX certs are not yet supported for DNS, so downgrade
-		 * them and try the plain key.
+		 * them and try the plain key if permitted by HostkeyAlgorithms.
 		 */
 		if ((r = sshkey_from_private(host_key, &plain)) != 0)
 			goto out;
 		if (sshkey_is_cert(plain))
 			sshkey_drop_cert(plain);
-		if (verify_host_key_dns(host, hostaddr, plain, &flags) == 0) {
-			if (flags & DNS_VERIFY_FOUND) {
-				/*
-				 * A secure DNS match is implicitly trusted, but a
-				 * key that known_hosts marks as revoked must never
-				 * be accepted; leave it to check_host_key().
-				 */
-				if (options.verify_host_key_dns == 1 &&
-				    flags & DNS_VERIFY_MATCH &&
-				    flags & DNS_VERIFY_SECURE &&
-				    !host_key_revoked_in_hostfiles(host, hostaddr,
-				    cinfo, host_key)) {
-					r = 0;
-					goto out;
-				}
+		if (!hostkey_accepted_by_hostkeyalgs(plain)) {
+			debug("skipped DNS lookup: %s not permitted by "
+			    "HostkeyAlgorithms", sshkey_ssh_name(plain));
+		} else {
+			dns_checked = 1;
+			if (verify_host_key_dns(host, hostaddr, plain,
+			    &flags) == 0 && (flags & DNS_VERIFY_FOUND) != 0) {
 				if (flags & DNS_VERIFY_MATCH) {
-					matching_host_key_dns = 1;
+					dns_match = 1;
+					if (options.verify_host_key_dns == 1 &&
+					    (flags & DNS_VERIFY_SECURE) != 0)
+						dns_trusted = 1;
 				} else {
 					warn_changed_key(plain);
 					error("Update the SSHFP RR in DNS "
@@ -1769,7 +1767,7 @@ verify_host_key(char *host, struct sockaddr *hostaddr, struct sshkey *host_key,
 	r = check_host_key(host, cinfo, hostaddr, options.port, host_key,
 	    RDRW, 0, options.user_hostfiles, options.num_user_hostfiles,
 	    options.system_hostfiles, options.num_system_hostfiles,
-	    options.known_hosts_command);
+	    options.known_hosts_command, dns_checked, dns_match, dns_trusted);
 
 out:
 	sshkey_free(plain);
