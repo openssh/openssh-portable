@@ -1,4 +1,4 @@
-.\" $OpenBSD: sftp.1,v 1.146 2026/12/14 02:03:59 djm Exp $
+.\" $OpenBSD: sftp.1,v 1.147 2026/12/14 02:06:22 djm Exp $
 .\"
 .\" Copyright (c) 2001 Damien Miller.  All rights reserved.
 .\"
@@ -122,6 +122,7 @@ uses when transferring files.
 Larger buffers require fewer round trips at the cost of higher
 memory consumption.
 The default is 32768 bytes.
+The maximum supported value is 255K.
 .It Fl b Ar batchfile
 Batch mode reads a series of commands from an input
 .Ar batchfile

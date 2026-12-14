@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp.c,v 1.273 2026/12/14 02:03:59 djm Exp $ */
+/* $OpenBSD: sftp.c,v 1.274 2026/12/14 02:06:22 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -2719,9 +2719,16 @@ main(int argc, char **argv)
 			global_aflag = 1;
 			break;
 		case 'B':
-			copy_buffer_len = strtol(optarg, &cp, 10);
-			if (copy_buffer_len == 0 || *cp != '\0')
-				fatal("Invalid buffer size \"%s\"", optarg);
+			/*
+			 * The transfer buffer is used to build SSH2_FXP_WRITE
+			 * requests, so leave room for the message header.
+			 */
+			llv = strtonum(optarg, 1, SFTP_MAX_MSG_LENGTH - 1024,
+			    &errstr);
+			if (errstr != NULL)
+				fatal("Invalid buffer size \"%s\": %s", optarg,
+				    errstr);
+			copy_buffer_len = (size_t)llv;
 			break;
 		case 'b':
 			if (batchmode)
