@@ -1,4 +1,4 @@
-#	$OpenBSD: multiplex.sh,v 1.44 2026/11/26 03:45:20 djm Exp $
+#	$OpenBSD: multiplex.sh,v 1.45 2026/12/14 10:37:09 djm Exp $
 #	Placed in the Public Domain.
 
 tid="connection multiplexing"
@@ -32,8 +32,8 @@ start_sshd
 start_mux_master()
 {
 	trace "start master, fork to background"
-	${SSH} -Nn2 -MS$CTL -F $OBJ/ssh_config -oSendEnv="_XXX_TEST" somehost \
-	    -E $TEST_REGRESS_LOGFILE 2>&1 &
+	${SSH} -Nn2 -MS$CTL -F $OBJ/ssh_config -oSendEnv="_XXX_TEST" "$@" \
+	    somehost -E $TEST_REGRESS_LOGFILE 2>&1 &
 	# NB. $SSH_PID will be killed by test-exec.sh:cleanup on fatal errors.
 	SSH_PID=$!
 	wait_for_mux_master_ready
@@ -183,6 +183,33 @@ N=$(echo "xyzzy" | $NC -U $OBJ/unix-1.fwd 2>&1 | grep "xyzzy" | wc -l)
 test ${N} -eq 0 || fail "remote forward path still listening"
 rm -f $OBJ/unix-1.fwd
 
+verbose "test $tid: rejected remote forward does not retain permission (mux)"
+rm -f ${COPY} $OBJ/unix-[123].fwd
+touch $OBJ/unix-1.fwd
+${SSH} -F $OBJ/ssh_config -S $CTL -Oforward \
+    -R $OBJ/unix-1.fwd:$OBJ/unix-2.fwd otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    && fail "rejected mux remote forward unexpectedly succeeded"
+rm -f $OBJ/unix-1.fwd
+$NC -N -Ul $OBJ/unix-2.fwd < /dev/null > /dev/null &
+bad_pid=$!
+$NC -N -Ul $OBJ/unix-3.fwd < ${DATA} > /dev/null &
+good_pid=$!
+for i in 1 2 3 4 5; do
+	test -S $OBJ/unix-2.fwd && test -S $OBJ/unix-3.fwd && break
+	sleep 1
+done
+${SSH} -F $OBJ/ssh_config -S $CTL -Oforward \
+    -R $OBJ/unix-1.fwd:$OBJ/unix-3.fwd otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    || fail "replacement mux remote forward failed"
+$NC -U $OBJ/unix-1.fwd < /dev/null > ${COPY}
+cmp ${DATA} ${COPY} || fail "mux remote forward routed to rejected target"
+${SSH} -F $OBJ/ssh_config -S $CTL -Ocancel \
+    -R $OBJ/unix-1.fwd:$OBJ/unix-3.fwd otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    || fail "cancel replacement mux remote forward failed"
+kill $bad_pid $good_pid 2>/dev/null
+wait $bad_pid $good_pid 2>/dev/null
+rm -f ${COPY} $OBJ/unix-[123].fwd
+
 verbose "test $tid: cmd conninfo"
 conninfo=`${SSH} -F $OBJ/ssh_config -S $CTL -Oconninfo otherhost` \
      || fail "request remote forward failed"
@@ -195,6 +222,35 @@ ${SSH} -F $OBJ/ssh_config -S $CTL -Oexit otherhost >>$TEST_REGRESS_LOGFILE 2>&1 
     || fail "send exit command failed" 
 
 # Wait for master to exit
+wait $SSH_PID
+kill -0 $SSH_PID >/dev/null 2>&1 && fail "exit command failed"
+
+verbose "test $tid: rejected remote forward does not retain permission (ssh)"
+rm -f ${COPY} $OBJ/unix-[123].fwd
+touch $OBJ/unix-1.fwd
+start_mux_master -oExitOnForwardFailure=no -R $OBJ/unix-1.fwd:$OBJ/unix-2.fwd
+rm -f $OBJ/unix-1.fwd
+$NC -N -Ul $OBJ/unix-2.fwd < /dev/null > /dev/null &
+bad_pid=$!
+$NC -N -Ul $OBJ/unix-3.fwd < ${DATA} > /dev/null &
+good_pid=$!
+for i in 1 2 3 4 5; do
+	test -S $OBJ/unix-2.fwd && test -S $OBJ/unix-3.fwd && break
+	sleep 1
+done
+${SSH} -F $OBJ/ssh_config -S $CTL -Oforward \
+    -R $OBJ/unix-1.fwd:$OBJ/unix-3.fwd otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    || fail "replacement startup remote forward failed"
+$NC -U $OBJ/unix-1.fwd < /dev/null > ${COPY}
+cmp ${DATA} ${COPY} || fail "startup remote forward routed to rejected target"
+${SSH} -F $OBJ/ssh_config -S $CTL -Ocancel \
+    -R $OBJ/unix-1.fwd:$OBJ/unix-3.fwd otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    || fail "cancel replacement startup remote forward failed"
+kill $bad_pid $good_pid 2>/dev/null
+wait $bad_pid $good_pid 2>/dev/null
+rm -f ${COPY} $OBJ/unix-[123].fwd
+${SSH} -F $OBJ/ssh_config -S $CTL -Oexit otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    || fail "send exit command failed"
 wait $SSH_PID
 kill -0 $SSH_PID >/dev/null 2>&1 && fail "exit command failed"
 
