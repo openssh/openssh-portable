@@ -81,7 +81,7 @@ compat_init_setproctitle(int argc, char *argv[])
 	 * programs. Beware.
 	 */
 
-	if (argc == 0 || argv[0] == NULL)
+	if (argc == 0 || argv[0] == NULL || argv[0][0] == '\0')
 		return;
 
 	/* Fail if we can't allocate room for the new environment */
