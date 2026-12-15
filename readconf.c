@@ -1,4 +1,4 @@
-/* $OpenBSD: readconf.c,v 1.431 2026/12/14 07:11:48 djm Exp $ */
+/* $OpenBSD: readconf.c,v 1.432 2026/12/15 11:44:46 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1198,7 +1198,7 @@ process_config_line_depth(Options *options, struct passwd *pw, const char *host,
     int *want_final_pass, int depth)
 {
 	char *str, **charptr, *endofnumber, *keyword, *arg, *arg2, *p;
-	char **cpptr, ***cppptr, fwdarg[256];
+	char **cpptr, ***cppptr, *fwdarg = NULL;
 	u_int i, *uintptr, max_entries = 0;
 	int r, oactive, negated, opcode, *intptr, value, value2, cmdline = 0;
 	int remotefwd, dynamicfwd, ca_only = 0, found = 0;
@@ -1802,14 +1802,16 @@ parse_pubkey_algos:
 				}
 			} else {
 				/* construct a string for parse_forward */
-				snprintf(fwdarg, sizeof(fwdarg), "%s:%s", arg,
-				    arg2);
+				xasprintf(&fwdarg, "%s:%s", arg, arg2);
 			}
 		}
 		if (dynamicfwd)
-			strlcpy(fwdarg, arg, sizeof(fwdarg));
+			fwdarg = xstrdup(arg);
 
-		if (parse_forward(&fwd, fwdarg, dynamicfwd, remotefwd) == 0) {
+		r = parse_forward(&fwd, fwdarg, dynamicfwd, remotefwd);
+		free(fwdarg);
+		fwdarg = NULL;
+		if (r == 0) {
 			error("%.200s line %d: Bad forwarding specification.",
 			    filename, linenum);
 			goto out;
