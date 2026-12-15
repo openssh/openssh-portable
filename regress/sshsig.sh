@@ -1,4 +1,4 @@
-#	$OpenBSD: sshsig.sh,v 1.22 2026/12/15 05:13:43 djm Exp $
+#	$OpenBSD: sshsig.sh,v 1.23 2026/12/15 08:44:32 djm Exp $
 #	Placed in the Public Domain.
 
 tid="sshsig"
@@ -566,15 +566,17 @@ for t in $SIGNKEYS; do
 
 done
 
-# Signatures from FIDO keys that lack user presence require explicit opt-in.
+# Signatures from FIDO keys can require user presence via allowed_signers.
 for t in $SSH_KEYTYPES ; do
 	case "$t" in
 		sk-*) ;;
 		*) continue ;;
 	esac
-	verbose "$tid: check no-touch-required for $t"
+	verbose "$tid: check touch-required for $t"
 	notouch=$OBJ/sshsig-notouch
 	sigfile=${OBJ}/sshsig-notouch-${t}.sig
+	touched_sig=${OBJ}/sshsig-${t}.sig
+	touched_cert_sig=${OBJ}/sshsig-${t}-cert.sig
 	rm -f $notouch $notouch.pub $notouch-cert.pub
 	${SSHKEYGEN} -q -t $t -f $notouch -N '' -O no-touch-required \
 		|| fatal "couldn't generate key"
@@ -582,12 +584,12 @@ for t in $SSH_KEYTYPES ; do
 		< $DATA > $sigfile 2>/dev/null || \
 		fail "sign using no-touch-required $t failed"
 
-	trace "$tid: key type $t verify no-touch signature"
+	trace "$tid: key type $t verify no-touch signature (default)"
 	(printf "$sig_principal " ; cat $notouch.pub) > $OBJ/allowed_signers
 	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
 		-I $sig_principal -f $OBJ/allowed_signers \
-		< $DATA >/dev/null 2>&1 && \
-		fail "accepted signature for $t key without user presence"
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed signature for $t key without user presence"
 
 	trace "$tid: key type $t verify no-touch signature, touch-required"
 	(printf "$sig_principal touch-required " ;
@@ -605,6 +607,14 @@ for t in $SSH_KEYTYPES ; do
 		< $DATA >/dev/null 2>&1 || \
 		fail "failed signature for $t key with no-touch-required"
 
+	trace "$tid: key type $t verify touched signature, touch-required"
+	(printf "$sig_principal touch-required " ;
+	 cat $OBJ/${t}.pub) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $touched_sig -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed touched signature for $t key with touch-required"
+
 	# Same, but for a certificate accepted via a CA.
 	${SSHKEYGEN} -q -s $CA_PRIV -z $$ \
 	    -I "regress signature key for $USER" \
@@ -614,13 +624,21 @@ for t in $SSH_KEYTYPES ; do
 		< $DATA > $sigfile 2>/dev/null || \
 		fail "sign using no-touch-required $t cert failed"
 
-	trace "$tid: key type $t verify no-touch cert signature"
+	trace "$tid: key type $t verify no-touch cert signature (default)"
 	(printf "$sig_principal cert-authority " ;
 	 cat $CA_PUB) > $OBJ/allowed_signers
 	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
 		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed signature for $t cert without user presence"
+
+	trace "$tid: key type $t verify no-touch cert signature, touch-required"
+	(printf "$sig_principal cert-authority,touch-required " ;
+	 cat $CA_PUB) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
 		< $DATA >/dev/null 2>&1 && \
-		fail "accepted signature for $t cert without user presence"
+		fail "accepted signature for $t cert with touch-required"
 
 	trace "$tid: key type $t verify no-touch cert signature, no-touch-required"
 	(printf "$sig_principal cert-authority,no-touch-required " ;
@@ -629,6 +647,15 @@ for t in $SSH_KEYTYPES ; do
 		-I $sig_principal -f $OBJ/allowed_signers \
 		< $DATA >/dev/null 2>&1 || \
 		fail "failed signature for $t cert with no-touch-required"
+
+	trace "$tid: key type $t verify touched cert signature, touch-required"
+	(printf "$sig_principal cert-authority,touch-required " ;
+	 cat $CA_PUB) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $touched_cert_sig -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		-Overify-time=19850101 \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed touched signature for $t cert with touch-required"
 	rm -f $notouch $notouch.pub $notouch-cert.pub
 done
 
