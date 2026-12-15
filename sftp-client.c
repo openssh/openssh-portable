@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-client.c,v 1.194 2026/12/01 10:43:50 djm Exp $ */
+/* $OpenBSD: sftp-client.c,v 1.195 2026/12/15 04:26:04 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -1934,10 +1934,10 @@ download_dir_internal(struct sftp_conn *conn, const char *src, const char *dst,
     int depth, Attrib *dirattrib, int preserve_flag, int print_flag,
     int resume_flag, int fsync_flag, int follow_link_flag, int inplace_flag)
 {
-	int i, ret = 0;
+	int i, ret = 0, created = 0;
 	SFTP_DIRENT **dir_entries;
 	char *filename, *new_src = NULL, *new_dst = NULL;
-	mode_t mode = 0777, tmpmode = mode;
+	mode_t mask, mode = 0777, tmpmode = mode;
 	Attrib *a, ldirattrib, lsym;
 
 	if (depth >= MAX_DIR_DEPTH) {
@@ -1963,13 +1963,21 @@ download_dir_internal(struct sftp_conn *conn, const char *src, const char *dst,
 
 	if (dirattrib->flags & SSH2_FILEXFER_ATTR_PERMISSIONS) {
 		mode = dirattrib->perm & 01777;
+		if (!preserve_flag) {
+			/* Apply the umask, as the chmod(2) below would not */
+			mask = umask(0);
+			(void)umask(mask);
+			mode &= ~mask;
+		}
 		tmpmode = mode | (S_IWUSR|S_IXUSR);
 	} else {
 		debug("download remote \"%s\": server "
 		    "did not send permissions", dst);
 	}
 
-	if (mkdir(dst, tmpmode) == -1 && errno != EEXIST) {
+	if (mkdir(dst, tmpmode) == 0)
+		created = 1;
+	else if (errno != EEXIST) {
 		error("mkdir %s: %s", dst, strerror(errno));
 		return -1;
 	}
@@ -2041,7 +2049,9 @@ download_dir_internal(struct sftp_conn *conn, const char *src, const char *dst,
 			    "\"%s\"", dst);
 	}
 
-	if (mode != tmpmode && chmod(dst, mode) == -1)
+	/* Don't clobber the mode of an existing directory unless asked to */
+	if ((created || preserve_flag) && mode != tmpmode &&
+	    chmod(dst, mode) == -1)
 		error("local chmod directory \"%s\": %s", dst,
 		    strerror(errno));
 
