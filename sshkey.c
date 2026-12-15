@@ -1,4 +1,4 @@
-/* $OpenBSD: sshkey.c,v 1.172 2026/12/06 01:24:14 djm Exp $ */
+/* $OpenBSD: sshkey.c,v 1.173 2026/12/15 11:23:22 djm Exp $ */
 /*
  * Copyright (c) 2000, 2001 Markus Friedl.  All rights reserved.
  * Copyright (c) 2008 Alexander von Gernler.  All rights reserved.
@@ -1953,13 +1953,15 @@ cert_parse(struct sshbuf *b, struct sshkey *key, struct sshbuf *certbuf,
 	while (sshbuf_len(principals) > 0) {
 		char *principal = NULL;
 		char **oprincipals = NULL;
+		size_t principal_len;
 
 		if (key->cert->nprincipals >= SSHKEY_CERT_MAX_PRINCIPALS) {
 			ret = SSH_ERR_INVALID_FORMAT;
 			goto out;
 		}
 		if ((ret = sshbuf_get_cstring(principals, &principal,
-		    NULL)) != 0) {
+		    &principal_len)) != 0 ||
+		    principal_len > SSHKEY_CERT_MAX_PRINCIPAL_LENGTH) {
 			ret = SSH_ERR_INVALID_FORMAT;
 			goto out;
 		}

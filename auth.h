@@ -1,4 +1,4 @@
-/* $OpenBSD: auth.h,v 1.112 2026/12/14 22:00:38 markus Exp $ */
+/* $OpenBSD: auth.h,v 1.113 2026/12/15 11:23:22 djm Exp $ */
 
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
@@ -47,6 +47,9 @@ struct sshbuf;
 struct sshkey;
 struct sshkey_cert;
 struct sshauthopt;
+
+/* Maximum username length accepted */
+#define SSHD_AUTH_MAX_USERNAME		65536
 
 typedef struct Authctxt Authctxt;
 typedef struct Authmethod Authmethod;

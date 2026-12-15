@@ -1,4 +1,4 @@
-/* $OpenBSD: sshkey.h,v 1.78 2026/12/06 01:24:14 djm Exp $ */
+/* $OpenBSD: sshkey.h,v 1.79 2026/12/15 11:23:22 djm Exp $ */
 
 /*
  * Copyright (c) 2000, 2001 Markus Friedl.  All rights reserved.
@@ -97,7 +97,8 @@ enum sshkey_private_format {
 /* key is stored in external hardware */
 #define SSHKEY_FLAG_EXT		0x0001
 
-#define SSHKEY_CERT_MAX_PRINCIPALS	256
+#define SSHKEY_CERT_MAX_PRINCIPALS		256
+#define SSHKEY_CERT_MAX_PRINCIPAL_LENGTH	65536
 /* XXX opacify? */
 struct sshkey_cert {
 	struct sshbuf	*certblob; /* Kept around for use on wire */
