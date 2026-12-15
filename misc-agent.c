@@ -436,6 +436,8 @@ agent_cleanup_stale(const char *pathspec, const char *username, uid_t uid,
 		goto out;
 	}
 	while ((dp = readdir(d)) != NULL) {
+		free(path);
+		xasprintf(&path, "%s/%s", dir, dp->d_name);
 #ifdef HAVE_DIRENT_D_TYPE
 		if (dp->d_type != DT_SOCK && dp->d_type != DT_UNKNOWN)
 			continue;
