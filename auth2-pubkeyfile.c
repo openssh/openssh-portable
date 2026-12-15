@@ -1,4 +1,4 @@
-/* $OpenBSD: auth2-pubkeyfile.c,v 1.10 2026/12/12 09:36:22 djm Exp $ */
+/* $OpenBSD: auth2-pubkeyfile.c,v 1.11 2026/12/15 06:56:12 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2010 Damien Miller.  All rights reserved.
@@ -52,6 +52,9 @@
 #include "ssherr.h"
 #include "xmalloc.h"
 
+/* Maximum length of a line in authorized_keys/authorized_principals */
+#define AUTHFILE_LINE_MAX	(256 * 1024)
+
 /*
  * The files processed here may be under the user's control and are read in
  * full for every key a client offers, before it has proven possession of
@@ -83,6 +86,44 @@ ratelimited_loglevel(LogLevel level)
 		    "additional %u messages dropped", ndropped);
 	}
 	return ratelimited ? SYSLOG_LEVEL_DEBUG1 : level;
+}
+
+/*
+ * Read an entire line from an authorized_keys-format file into a fixed-size
+ * buffer, discarding lines that exceed the buffer size. Returns 0 on success,
+ * -1 on EOF or error. Used instead of getline(3) because the file is
+ * controlled by the (not yet authenticated) user and read by the privileged
+ * monitor, so the memory a single line can consume must be bounded.
+ */
+static int
+read_authfile_line(FILE *f, const char *filename, char *buf, size_t bufsz,
+    u_long *lineno)
+{
+	int discarding = 0;
+
+	for (;;) {
+		/* fgets(3) only overwrites this byte if it fills the buffer */
+		buf[bufsz - 1] = 1;
+		if (fgets(buf, bufsz, f) == NULL)
+			return -1;
+		if (buf[bufsz - 1] == '\0' && buf[bufsz - 2] != '\n') {
+			/* buffer full with no newline: line is too long */
+			if (!discarding) {
+				(*lineno)++;
+				debug_f("%s line %lu exceeds size limit",
+				    filename, *lineno);
+				discarding = 1;
+			}
+			continue;
+		}
+		if (discarding) {
+			/* end of an over-long line */
+			discarding = 0;
+			continue;
+		}
+		(*lineno)++;
+		return 0;
+	}
 }
 
 int
@@ -262,16 +303,16 @@ int
 auth_process_principals(FILE *f, const char *file,
     const struct sshkey_cert *cert, struct sshauthopt **authoptsp)
 {
-	char loc[256], *line = NULL, *cp, *ep;
-	size_t linesize = 0;
+	char loc[256], *line, *cp, *ep;
 	u_long linenum = 0, nonblank = 0;
 	u_int found_principal = 0;
 
 	if (authoptsp != NULL)
 		*authoptsp = NULL;
 
-	while (getline(&line, &linesize, f) != -1) {
-		linenum++;
+	line = xmalloc(AUTHFILE_LINE_MAX);
+	while (read_authfile_line(f, file, line, AUTHFILE_LINE_MAX,
+	    &linenum) != -1) {
 		/* Always consume entire input */
 		if (found_principal)
 			continue;
@@ -457,16 +498,16 @@ auth_check_authkeys_file(struct passwd *pw, FILE *f, char *file,
     struct sshkey *key, const char *remote_ip,
     const char *remote_host, struct sshauthopt **authoptsp)
 {
-	char *cp, *line = NULL, loc[256];
-	size_t linesize = 0;
+	char *cp, *line, loc[256];
 	int found_key = 0;
 	u_long linenum = 0, nonblank = 0;
 
 	if (authoptsp != NULL)
 		*authoptsp = NULL;
 
-	while (getline(&line, &linesize, f) != -1) {
-		linenum++;
+	line = xmalloc(AUTHFILE_LINE_MAX);
+	while (read_authfile_line(f, file, line, AUTHFILE_LINE_MAX,
+	    &linenum) != -1) {
 		/* Always consume entire file */
 		if (found_key)
 			continue;
