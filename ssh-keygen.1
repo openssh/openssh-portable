@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-keygen.1,v 1.258 2026/12/15 05:03:26 djm Exp $
+.\"	$OpenBSD: ssh-keygen.1,v 1.259 2026/12/15 05:13:24 djm Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1185,6 +1185,13 @@ each signature.
 Not all FIDO authenticators support this option.
 Currently PIN authentication is the only supported verification method,
 but other methods may be supported in the future.
+User verification may be enforced on the verifying side via the
+.Cm verify-required
+option in
+.Xr sshd 8
+authorized_keys or the
+.Nm
+allowed signers file.
 .It Cm write-attestation Ns = Ns Ar path
 May be used at key generation time to record the attestation data
 returned from FIDO authenticators during key generation.
@@ -1329,6 +1336,14 @@ suffixed with a Z character, which causes them to be interpreted in the UTC
 time zone.
 .It Cm valid-before Ns = Ns Ar timestamp
 Indicates that the key is valid for use at or before the specified timestamp.
+.It Cm verify-required
+Require that signatures made using this key attest that they verified
+the user, e.g. via a PIN.
+This option only makes sense for the FIDO authenticator algorithms
+.Cm ecdsa-sk ,
+.Cm ecdsa384-sk
+and
+.Cm ed25519-sk .
 .El
 .Pp
 When verifying signatures made by certificates, the expected principal
@@ -1348,6 +1363,8 @@ user1@example.com,user2@example.com ssh-rsa AAAAX1...
 user2@example.com namespaces="file" ssh-ed25519 AAA41...
 # A FIDO key that may sign without requiring touch.
 user3@example.com no-touch-required sk-ssh-ed25519@openssh.com AAAAG...
+# A FIDO key that must attest user verification (e.g. PIN or biometric).
+user4@example.com verify-required sk-ssh-ed25519@openssh.com AAAAH...
 .Ed
 .Sh ENVIRONMENT
 .Bl -tag -width Ds
