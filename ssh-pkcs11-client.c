@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-pkcs11-client.c,v 1.28 2026/10/30 04:48:41 djm Exp $ */
+/* $OpenBSD: ssh-pkcs11-client.c,v 1.29 2026/12/15 04:39:19 djm Exp $ */
 /*
  * Copyright (c) 2010 Markus Friedl.  All rights reserved.
  * Copyright (c) 2014 Pedro Martelletto. All rights reserved.
@@ -21,12 +21,14 @@
 #include <sys/types.h>
 #include <sys/time.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 
 #include "pathnames.h"
@@ -130,7 +132,13 @@ helper_terminate(struct helper *helper)
 	    helper->path, helper->nkeyblobs);
 
 	close(helper->fd);
-	/* XXX waitpid() */
+	while (waitpid(helper->pid, NULL, 0) == -1) {
+		if (errno == EINTR)
+			continue;
+		if (errno != ECHILD)
+			error_f("waitpid: %s", strerror(errno));
+		break;
+	}
 	helper->fd = -1;
 	helper->pid = -1;
 
@@ -368,6 +376,11 @@ pkcs11_start_helper(const char *path)
 		_exit(1);
 	}
 	close(pair[1]);
+	/*
+	 * Don't leak our end to other subprocesses (e.g. askpass); the
+	 * helper only exits once every copy of it has been closed.
+	 */
+	FD_CLOSEONEXEC(pair[0]);
 	helper->fd = pair[0];
 	helper->path = xstrdup(path);
 	helper->pid = pid;
