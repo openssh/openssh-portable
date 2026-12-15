@@ -33,7 +33,7 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.\" $OpenBSD: sshd.8,v 1.338 2026/12/15 10:06:19 djm Exp $
+.\" $OpenBSD: sshd.8,v 1.339 2026/12/15 23:45:33 danj Exp $
 .Dd $Mdocdate: December 15 2026 $
 .Dt SSHD 8
 .Os
@@ -183,6 +183,7 @@ The default is
 .Pa /etc/ssh/ssh_host_ecdsa_key ,
 .Pa /etc/ssh/ssh_host_ed25519_key ,
 .Pa /etc/ssh/ssh_host_mldsa44_ed25519_key
+.Pa /etc/ssh/ssh_host_mldsa87_p384_key
 and
 .Pa /etc/ssh/ssh_host_rsa_key .
 It is possible to have multiple host key files for
@@ -478,6 +479,8 @@ ssh-ed25519
 .It
 ssh-mldsa44-ed25519
 .It
+ssh-mldsa87-p384
+.It
 ssh-rsa
 .El
 .Pp
@@ -494,6 +497,7 @@ You don't want to type them in; instead, copy the
 .Pa id_ed25519.pub ,
 .Pa id_ed25519_sk.pub ,
 .Pa id_mldsa44_ed25519.pub ,
+.Pa id_mldsa87_p384.pub,
 or the
 .Pa id_rsa.pub
 file and edit it.
@@ -982,6 +986,7 @@ rlogin/rsh.
 .It Pa /etc/ssh/ssh_host_ecdsa_key
 .It Pa /etc/ssh/ssh_host_ed25519_key
 .It Pa /etc/ssh/ssh_host_mldsa44_ed25519_key
+.It Pa /etc/ssh/ssh_host_mldsa87_p384_key
 .It Pa /etc/ssh/ssh_host_rsa_key
 These files contain the private parts of the host keys.
 These files should only be owned by root, readable only by root, and not
@@ -993,6 +998,7 @@ does not start if these files are group/world-accessible.
 .It Pa /etc/ssh/ssh_host_ecdsa_key.pub
 .It Pa /etc/ssh/ssh_host_ed25519_key.pub
 .It Pa /etc/ssh/ssh_host_mldsa44_ed25519_key.pub
+.It Pa /etc/ssh/ssh_host_mldsa87_p384_key.pub
 .It Pa /etc/ssh/ssh_host_rsa_key.pub
 These files contain the public parts of the host keys.
 These files should be world-readable but writable only by
