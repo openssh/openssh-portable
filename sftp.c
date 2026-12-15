@@ -106,7 +106,7 @@ int sftp_glob(struct sftp_conn *, const char *, int,
 extern char *__progname;
 
 /* Separators for interactive commands */
-#define WHITESPACE " \t\r\n"
+#define WHITESPACE " \t\r\n\v\f"
 
 /* ls flags */
 #define LS_LONG_VIEW	0x0001	/* Full view ala ls -l */
@@ -1263,7 +1263,7 @@ makeargv(const char *arg, int *argcp, int sloppy, char *lastquote,
 	state = MA_START;
 	i = j = 0;
 	for (;;) {
-		if ((size_t)argc >= sizeof(argv) / sizeof(*argv)){
+		if ((size_t)argc >= sizeof(argv) / sizeof(*argv) - 1) {
 			error("Too many arguments.");
 			return NULL;
 		}
@@ -1396,6 +1396,7 @@ makeargv(const char *arg, int *argcp, int sloppy, char *lastquote,
 		}
 		i++;
 	}
+	argv[argc] = NULL;
 	*argcp = argc;
 	return argv;
 }
@@ -1493,6 +1494,8 @@ parse_args(const char **cpp, int *ignore_errors, int *disable_echo, int *aflag,
 
 	if ((argv = makeargv(cp, &argc, 0, NULL, NULL)) == NULL)
 		return -1;
+	if (argc == 0)
+		return (0);
 
 	/* Figure out which command we have */
 	for (i = 0; cmds[i].c != NULL; i++) {
