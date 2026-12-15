@@ -1,4 +1,4 @@
-/* $OpenBSD: clientloop.c,v 1.440 2026/12/14 10:36:33 djm Exp $ */
+/* $OpenBSD: clientloop.c,v 1.441 2026/12/15 10:13:09 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -100,6 +100,7 @@
 #include "match.h"
 #include "ssherr.h"
 #include "hostfile.h"
+#include "addr.h"
 
 /* Permitted RSA signature algorithms for UpdateHostkeys proofs */
 #define HOSTKEY_PROOF_RSA_ALGS	"rsa-sha2-512,rsa-sha2-256"
@@ -2215,15 +2216,34 @@ hostkeys_update_ctx_free(struct hostkeys_update_ctx *ctx)
 	free(ctx);
 }
 
+/* Returns non-zero if a known_hosts hostname is an address or [address]:port */
+static int
+hostspec_is_addr(const char *s)
+{
+	char *cp, *tmp;
+	int r;
+
+	if (*s != '[')
+		return addr_pton(s, NULL) == 0;
+	tmp = xstrdup(s + 1);
+	if ((cp = strchr(tmp, ']')) != NULL)
+		*cp = '\0';
+	r = cp != NULL && addr_pton(tmp, NULL) == 0;
+	free(tmp);
+	return r;
+}
+
 /*
  * Returns non-zero if a known_hosts hostname list is not of a form that
  * can be handled by UpdateHostkeys. These include wildcard hostnames and
- * hostnames lists that do not follow the form host[,ip].
+ * hostnames lists that do not follow the form host[,ip], where "host" is
+ * the name that the keys are being updated for.
  */
 static int
-hostspec_is_complex(const char *hosts)
+hostspec_is_complex(const char *hosts, const char *host)
 {
 	char *cp;
+	size_t len;
 
 	/* wildcard */
 	if (strchr(hosts, '*') != NULL || strchr(hosts, '?') != NULL)
@@ -2234,7 +2254,17 @@ hostspec_is_complex(const char *hosts)
 	/* more than two entries on the line */
 	if (strchr(cp + 1, ',') != NULL)
 		return 1;
-	/* XXX maybe parse cp+1 and ensure it is an IP? */
+	/*
+	 * Updating replaces the whole line, so the only two-entry form that
+	 * is accepted is the one ssh writes itself: the name of this host
+	 * followed by an address. Anything else may record the key for
+	 * another host too and that would be lost.
+	 */
+	len = cp - hosts;
+	if (strlen(host) != len || strncasecmp(hosts, host, len) != 0)
+		return 1;
+	if (hostspec_is_addr(host) || !hostspec_is_addr(cp + 1))
+		return 1;
 	return 0;
 }
 
@@ -2277,10 +2307,11 @@ hostkeys_find(struct hostkey_foreach_line *l, void *_ctx)
 	}
 
 	/*
-	 * UpdateHostkeys is skipped for wildcard host names and hostnames
-	 * that contain more than two entries (ssh never writes these).
+	 * UpdateHostkeys is skipped for wildcard host names and hostname
+	 * lists other than this host's name followed by an address (ssh
+	 * never writes these).
 	 */
-	if (hostspec_is_complex(l->hosts)) {
+	if (hostspec_is_complex(l->hosts, ctx->host_str)) {
 		debug3_f("hostkeys file %s:%ld complex host specification",
 		    l->path, l->linenum);
 		ctx->complex_hostspec = 1;
