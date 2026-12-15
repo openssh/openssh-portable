@@ -1,4 +1,4 @@
-#	$OpenBSD: sshsig.sh,v 1.21 2026/12/15 05:05:38 djm Exp $
+#	$OpenBSD: sshsig.sh,v 1.22 2026/12/15 05:13:43 djm Exp $
 #	Placed in the Public Domain.
 
 tid="sshsig"
@@ -631,6 +631,88 @@ for t in $SSH_KEYTYPES ; do
 		fail "failed signature for $t cert with no-touch-required"
 	rm -f $notouch $notouch.pub $notouch-cert.pub
 done
+
+# Signatures from FIDO keys can require user verification via allowed_signers.
+askpass=$OBJ/sshsig-askpass
+cat > $askpass << 'EOF'
+#!/bin/sh
+echo 1234
+EOF
+chmod 0700 $askpass
+
+for t in $SSH_KEYTYPES ; do
+	case "$t" in
+		sk-*) ;;
+		*) continue ;;
+	esac
+	verbose "$tid: check verify-required for $t"
+	sigfile=$OBJ/sshsig-${t}.sig
+	sigfile_cert=$OBJ/sshsig-${t}-cert.sig
+
+	# Non-verify-required key must fail when verify-required is set.
+	trace "$tid: key type $t verify non-UV signature with verify-required"
+	(printf "$sig_principal verify-required " ;
+	 cat $OBJ/${t}.pub) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 && \
+		fail "accepted non-UV signature for $t key with verify-required"
+
+	trace "$tid: key type $t verify non-UV signature with no-verify-required"
+	(printf "$sig_principal no-verify-required " ;
+	 cat $OBJ/${t}.pub) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed non-UV signature for $t key with no-verify-required"
+
+	trace "$tid: key type $t verify non-UV cert signature with verify-required"
+	(printf "$sig_principal cert-authority,verify-required " ;
+	 cat $CA_PUB) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile_cert -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 && \
+		fail "accepted non-UV cert signature for $t with verify-required"
+
+	# Key enrolled with -O verify-required produces UV signatures.
+	verify=$OBJ/sshsig-verify
+	sigfile_uv=$OBJ/sshsig-verify-${t}.sig
+	rm -f $verify $verify.pub $verify-cert.pub
+	${SSHKEYGEN} -q -t $t -f $verify -N '' -O verify-required \
+		|| fatal "couldn't generate verify-required key"
+	env SSH_ASKPASS=$askpass SSH_ASKPASS_REQUIRE=force \
+		${SSHKEYGEN} -vvv -Y sign -f $verify -n $sig_namespace \
+		< $DATA > $sigfile_uv 2>/dev/null || \
+		fail "sign using verify-required $t failed"
+
+	trace "$tid: key type $t verify UV signature with verify-required"
+	(printf "$sig_principal verify-required " ;
+	 cat $verify.pub) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile_uv -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed UV signature for $t key with verify-required"
+
+	# Same, with a CA certificate carrying -O verify-required.
+	${SSHKEYGEN} -q -s $CA_PRIV -z $$ \
+		-I "regress signature key for $USER" -O verify-required \
+		-n $sig_principal $verify || \
+		fatal "couldn't sign ${t} with verify-required"
+	env SSH_ASKPASS=$askpass SSH_ASKPASS_REQUIRE=force \
+		${SSHKEYGEN} -vvv -Y sign -f $verify-cert.pub -n $sig_namespace \
+		< $DATA > $sigfile_uv 2>/dev/null || \
+		fail "sign using verify-required $t cert failed"
+
+	trace "$tid: key type $t verify UV cert signature with verify-required"
+	(printf "$sig_principal cert-authority,verify-required " ;
+	 cat $CA_PUB) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile_uv -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed UV cert signature for $t with verify-required"
+	rm -f $verify $verify.pub $verify-cert.pub
+done
+rm -f $askpass
 
 # Certificate principals are matched against allowed_signers as a whole, so
 # find-principals must not report one that would read as several names.
