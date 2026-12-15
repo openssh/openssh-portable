@@ -1,4 +1,4 @@
-/* $OpenBSD: sshconnect2.c,v 1.401 2026/12/14 08:08:15 djm Exp $ */
+/* $OpenBSD: sshconnect2.c,v 1.402 2026/12/15 12:13:18 naddy Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2008 Damien Miller.  All rights reserved.
@@ -232,12 +232,14 @@ ssh_kex2(struct ssh *ssh, char *host, struct sockaddr_storage *hostaddr,
 
 	/*
 	 * If the user has not specified HostkeyAlgorithms, or has only
-	 * appended or removed algorithms from that list then prefer algorithms
-	 * that are in the list that are supported by known_hosts keys.
+	 * reordered, appended, or removed algorithms from that list, then
+	 * prefer algorithms that are in the list that are supported by
+	 * known_hosts keys.
 	 */
 	if (options.hostkeyalgorithms == NULL ||
 	    options.hostkeyalgorithms[0] == '-' ||
-	    options.hostkeyalgorithms[0] == '+')
+	    options.hostkeyalgorithms[0] == '+' ||
+	    options.hostkeyalgorithms[0] == '^')
 		use_known_hosts_order = 1;
 
 	/* Expand or fill in HostkeyAlgorithms */
