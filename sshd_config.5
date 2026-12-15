@@ -33,7 +33,7 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.\" $OpenBSD: sshd_config.5,v 1.417 2026/12/15 06:12:52 djm Exp $
+.\" $OpenBSD: sshd_config.5,v 1.418 2026/12/15 10:06:19 djm Exp $
 .Dd $Mdocdate: December 15 2026 $
 .Dt SSHD_CONFIG 5
 .Os
@@ -1519,7 +1519,13 @@ can also be used in place of a port number to allow all ports.
 By default all port forwarding listen requests are permitted.
 Note that the
 .Cm GatewayPorts
-option may further restrict which addresses may be listened on.
+option may further restrict which addresses may be listened on:
+if
+.Cm GatewayPorts
+is set to
+.Cm yes
+then the listener is bound to the wildcard address and the request is
+refused unless the wildcard address is permitted.
 Note also that
 .Xr ssh 1
 will request a listen host of

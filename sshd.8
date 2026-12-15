@@ -33,7 +33,7 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.\" $OpenBSD: sshd.8,v 1.337 2026/12/15 06:56:12 djm Exp $
+.\" $OpenBSD: sshd.8,v 1.338 2026/12/15 10:06:19 djm Exp $
 .Dd $Mdocdate: December 15 2026 $
 .Dt SSHD 8
 .Os
@@ -617,7 +617,13 @@ A port specification of
 matches any port.
 Note that the setting of
 .Cm GatewayPorts
-may further restrict listen addresses.
+may further restrict listen addresses:
+if
+.Cm GatewayPorts
+is set to
+.Cm yes
+then the listener is bound to the wildcard address and the request is
+refused unless the wildcard address is permitted.
 Note that
 .Xr ssh 1
 will send a hostname of

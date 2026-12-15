@@ -1,4 +1,4 @@
-/* $OpenBSD: channels.c,v 1.497 2026/12/14 01:56:31 djm Exp $ */
+/* $OpenBSD: channels.c,v 1.498 2026/12/15 10:06:19 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -4644,9 +4644,15 @@ channel_setup_local_fwd_listener(struct ssh *ssh,
 	}
 }
 
-/* Matches a remote forwarding permission against a requested forwarding */
+/*
+ * Matches a remote forwarding permission against a requested forwarding.
+ * If "wildcard" is set then the requested listen address is going to be
+ * overridden by the wildcard address (GatewayPorts=yes) and the permission
+ * is matched against that instead.
+ */
 static int
-remote_open_match(struct permission *allowed_open, struct Forward *fwd)
+remote_open_match(struct permission *allowed_open, struct Forward *fwd,
+    int wildcard)
 {
 	int ret;
 	char *lhost;
@@ -4663,7 +4669,7 @@ remote_open_match(struct permission *allowed_open, struct Forward *fwd)
 		return 0;
 
 	/* Match hostnames case-insensitively */
-	lhost = xstrdup(fwd->listen_host);
+	lhost = xstrdup(wildcard ? "*" : fwd->listen_host);
 	lowercase(lhost);
 	ret = match_pattern(lhost, allowed_open->listen_host);
 	free(lhost);
@@ -4673,12 +4679,14 @@ remote_open_match(struct permission *allowed_open, struct Forward *fwd)
 
 /* Checks whether a requested remote forwarding is permitted */
 static int
-check_rfwd_permission(struct ssh *ssh, struct Forward *fwd)
+check_rfwd_permission(struct ssh *ssh, struct Forward *fwd,
+    struct ForwardOptions *fwd_opts)
 {
 	struct ssh_channels *sc = ssh->chanctxt;
 	struct permission_set *pset = &sc->remote_perms;
 	u_int i, permit, permit_adm = 1;
 	struct permission *perm;
+	int wildcard = 0;
 
 #ifdef SKIP_PRIVDROP
 	if (fwd->listen_path != NULL)
@@ -4687,13 +4695,23 @@ check_rfwd_permission(struct ssh *ssh, struct Forward *fwd)
 		return 0;
 #endif
 
-	/* XXX apply GatewayPorts override before checking? */
+	/*
+	 * GatewayPorts=yes replaces a specific listen address with the
+	 * wildcard address (cf. channel_fwd_bind_addr()), so check the
+	 * address that will actually be bound rather than the one requested.
+	 */
+	if (fwd_opts->gateway_ports == 1 && fwd->listen_host != NULL &&
+	    *fwd->listen_host != '\0' &&
+	    strcmp(fwd->listen_host, "*") != 0 &&
+	    strcmp(fwd->listen_host, "0.0.0.0") != 0 &&
+	    strcmp(fwd->listen_host, "::") != 0)
+		wildcard = 1;
 
 	permit = pset->all_permitted;
 	if (!permit) {
 		for (i = 0; i < pset->num_permitted_user; i++) {
 			perm = &pset->permitted_user[i];
-			if (remote_open_match(perm, fwd)) {
+			if (remote_open_match(perm, fwd, wildcard)) {
 				permit = 1;
 				break;
 			}
@@ -4704,7 +4722,7 @@ check_rfwd_permission(struct ssh *ssh, struct Forward *fwd)
 		permit_adm = 0;
 		for (i = 0; i < pset->num_permitted_admin; i++) {
 			perm = &pset->permitted_admin[i];
-			if (remote_open_match(perm, fwd)) {
+			if (remote_open_match(perm, fwd, wildcard)) {
 				permit_adm = 1;
 				break;
 			}
@@ -4747,7 +4765,7 @@ channel_setup_remote_fwd_listener(struct ssh *ssh, struct Forward *fwd,
 {
 	LogLevel level;
 
-	if (!check_rfwd_permission(ssh, fwd)) {
+	if (!check_rfwd_permission(ssh, fwd, fwd_opts)) {
 		ssh_packet_send_debug(ssh, "port forwarding refused");
 		level = channel_fwd_refusal_ratelimited(ssh) ?
 		    SYSLOG_LEVEL_DEBUG1 : SYSLOG_LEVEL_INFO;
