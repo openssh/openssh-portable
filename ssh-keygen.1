@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-keygen.1,v 1.259 2026/12/15 05:13:24 djm Exp $
+.\"	$OpenBSD: ssh-keygen.1,v 1.260 2026/12/15 08:44:32 djm Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1160,10 +1160,6 @@ Note that
 .Xr sshd 8
 will refuse such signatures by default, unless overridden via
 an authorized_keys option.
-Similarly,
-.Nm
-.Fl Y Cm verify
-will refuse them unless overridden via an option in the allowed signers file.
 .It Cm resident
 Indicate that the key handle should be stored on the FIDO
 authenticator itself.
@@ -1312,7 +1308,8 @@ The options (if present) consist of comma-separated option specifications.
 No spaces are permitted, except within double quotes.
 The following option specifications are supported (note that option keywords
 are case-insensitive):
-.Bl -tag -width Ds
+.Pp
+.Bl -tag -width Ds -compact
 .It Cm cert-authority
 Indicates that this key is accepted as a certificate authority (CA) and
 that certificates signed by this CA may be accepted for verification.
@@ -1323,22 +1320,40 @@ listed in
 in particular, certificates signed using the legacy RSA-SHA1
 .Dq ssh-rsa
 algorithm are not accepted.
+.Pp
 .It Cm namespaces Ns = Ns Ar namespace-list
 Specifies a pattern-list of namespaces that are accepted for this key.
 If this option is present, the signature namespace embedded in the
 signature object and presented on the verification command-line must
 match the specified list before the key will be considered acceptable.
+.Pp
 .It Cm valid-after Ns = Ns Ar timestamp
 Indicates that the key is valid for use at or after the specified timestamp,
 which may be a date or time in the YYYYMMDD[Z] or YYYYMMDDHHMM[SS][Z] formats.
 Dates and times will be interpreted in the current system time zone unless
 suffixed with a Z character, which causes them to be interpreted in the UTC
 time zone.
+.Pp
 .It Cm valid-before Ns = Ns Ar timestamp
 Indicates that the key is valid for use at or before the specified timestamp.
+.Pp
+.It Cm touch-required
+.It Cm no-touch-required
+Add or remove the requirement that signatures made using this key include
+demonstration of user presence (e.g. by having the user touch the
+authenticator).
+By default, user presence is not required.
+This option only makes sense for the FIDO authenticator algorithms
+.Cm ecdsa-sk ,
+.Cm ecdsa384-sk
+and
+.Cm ed25519-sk .
+.Pp
 .It Cm verify-required
-Require that signatures made using this key attest that they verified
+.It Cm no-verify-required
+Add or remove the requirement that signatures made using this key attest that they verified
 the user, e.g. via a PIN.
+By default, user verification is not required.
 This option only makes sense for the FIDO authenticator algorithms
 .Cm ecdsa-sk ,
 .Cm ecdsa384-sk
@@ -1361,8 +1376,8 @@ user1@example.com,user2@example.com ssh-rsa AAAAX1...
 *@example.com cert-authority ssh-ed25519 AAAB4...
 # A key that is accepted only for file signing.
 user2@example.com namespaces="file" ssh-ed25519 AAA41...
-# A FIDO key that may sign without requiring touch.
-user3@example.com no-touch-required sk-ssh-ed25519@openssh.com AAAAG...
+# A FIDO key that must require touch when signing.
+user3@example.com touch-required sk-ssh-ed25519@openssh.com AAAAG...
 # A FIDO key that must attest user verification (e.g. PIN or biometric).
 user4@example.com verify-required sk-ssh-ed25519@openssh.com AAAAH...
 .Ed

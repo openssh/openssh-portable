@@ -1,4 +1,4 @@
-/* $OpenBSD: sshsig.c,v 1.47 2026/12/15 05:13:24 djm Exp $ */
+/* $OpenBSD: sshsig.c,v 1.48 2026/12/15 08:44:32 djm Exp $ */
 /*
  * Copyright (c) 2019 Google LLC
  *
@@ -635,7 +635,7 @@ sshsig_verify_fd(struct sshbuf *signature, int fd,
 
 struct sshsigopt {
 	int ca;
-	int no_require_user_presence;
+	int require_user_presence;
 	int require_verify;
 	char *namespaces;
 	uint64_t valid_after, valid_before;
@@ -660,7 +660,7 @@ sshsigopt_parse(const char *opts, const char *path, u_long linenum,
 		if ((r = opt_flag("cert-authority", 0, &opts)) != -1) {
 			ret->ca = 1;
 		} else if ((r = opt_flag("touch-required", 1, &opts)) != -1) {
-			ret->no_require_user_presence = r != 1; /* NB. flip */
+			ret->require_user_presence = r == 1;
 		} else if ((r = opt_flag("verify-required", 1, &opts)) != -1) {
 			ret->require_verify = r == 1;
 		} else if (opt_match(&opts, "namespaces")) {
@@ -1060,11 +1060,8 @@ check_allowed_keys_line(const char *path, u_long linenum, char *line,
 		goto done;
 	}
 
-	/*
-	 * Signatures made by FIDO keys must attest user presence unless
-	 * this requirement was explicitly waived for the key.
-	 */
-	if (sig_details != NULL && !sigopts->no_require_user_presence &&
+	/* Check FIDO user presence and verification requirements. */
+	if (sig_details != NULL && sigopts->require_user_presence &&
 	    (sig_details->sk_flags & SSH_SK_USER_PRESENCE_REQD) == 0) {
 		error("%s:%lu: signature rejected: user presence "
 		    "(authenticator touch) requirement not met",
