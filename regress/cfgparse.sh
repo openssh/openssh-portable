@@ -1,4 +1,4 @@
-#	$OpenBSD: cfgparse.sh,v 1.14 2026/11/02 07:06:52 dtucker Exp $
+#	$OpenBSD: cfgparse.sh,v 1.15 2026/12/15 11:52:25 djm Exp $
 #	Placed in the Public Domain.
 
 tid="sshd config parse"
@@ -83,6 +83,32 @@ EOD
  grep -i '^maxstartups ' >$OBJ/sshd_config.2 &&
  diff -i $OBJ/sshd_config.0 $OBJ/sshd_config.2) || \
  fail "maxstartups idempotence"
+
+# Reject trailing junk in MaxStartups and PerSourceNetBlockSize
+verbose "reject malformed MaxStartups and PerSourceNetBlockSize"
+for bad in 10:30:100junk 10:junk 10:30:100: 10::100 ; do
+	cat >$OBJ/sshd_config.1 <<EOD
+${SSHD_KEYS}
+MaxStartups $bad
+EOD
+	$SUDO ${SSHD} -tq -f $OBJ/sshd_config.1 2>/dev/null && \
+	    fail "accepted invalid MaxStartups $bad"
+done
+for bad in 24junk 24:64junk 24:junk 24:64:1 ; do
+	cat >$OBJ/sshd_config.1 <<EOD
+${SSHD_KEYS}
+PerSourceNetBlockSize $bad
+EOD
+	$SUDO ${SSHD} -tq -f $OBJ/sshd_config.1 2>/dev/null && \
+	    fail "accepted invalid PerSourceNetBlockSize $bad"
+done
+cat >$OBJ/sshd_config.1 <<EOD
+${SSHD_KEYS}
+MaxStartups 10:30:100
+PerSourceNetBlockSize 24:64
+EOD
+$SUDO ${SSHD} -tq -f $OBJ/sshd_config.1 || \
+    fail "rejected valid MaxStartups/PerSourceNetBlockSize"
 
 # Removal of the entire default algorithm set is an error.
 verbose "remove all algorithms"
