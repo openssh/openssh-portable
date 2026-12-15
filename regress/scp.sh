@@ -1,4 +1,4 @@
-#	$OpenBSD: scp.sh,v 1.21 2026/12/12 10:44:48 djm Exp $
+#	$OpenBSD: scp.sh,v 1.22 2026/12/15 05:35:51 djm Exp $
 #	Placed in the Public Domain.
 
 tid="scp"
@@ -182,6 +182,7 @@ for mode in scp sftp ; do
 		scpclean
 		$SCP -r $scpopts somehost:${DATA} ${DIR2} >/dev/null 2>/dev/null
 		[ -d ${DIR}/dotpathdir ] && fail "allows dir creation outside of subdir"
+		[ -e ${DIR2}/extrafile ] && fail "allows unauth object creation in recursive mode"
 
 		scpclean
 		$SCP -pr $scpopts somehost:${DATA} ${DIR2} >/dev/null 2>/dev/null
