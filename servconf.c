@@ -1,4 +1,4 @@
-/* $OpenBSD: servconf.c,v 1.466 2026/12/15 11:51:58 djm Exp $ */
+/* $OpenBSD: servconf.c,v 1.467 2026/12/15 21:32:22 deraadt Exp $ */
 /*
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
  *                    All rights reserved
@@ -1923,6 +1923,7 @@ process_server_config_line_depth(ServerOptions *options, char *line,
 		if (!arg || *arg == '\0')
 			fatal("%s line %d: %s missing argument.",
 			    filename, linenum, keyword);
+		value2 = 0;
 		switch (n = parse_int_list(arg, vals, 2)) {
 		case 2:
 			value2 = vals[1];
