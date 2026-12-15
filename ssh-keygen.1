@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-keygen.1,v 1.257 2026/12/15 01:20:35 danj Exp $
+.\"	$OpenBSD: ssh-keygen.1,v 1.258 2026/12/15 05:03:26 djm Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1160,6 +1160,10 @@ Note that
 .Xr sshd 8
 will refuse such signatures by default, unless overridden via
 an authorized_keys option.
+Similarly,
+.Nm
+.Fl Y Cm verify
+will refuse them unless overridden via an option in the allowed signers file.
 .It Cm resident
 Indicate that the key handle should be stored on the FIDO
 authenticator itself.
@@ -1342,6 +1346,8 @@ user1@example.com,user2@example.com ssh-rsa AAAAX1...
 *@example.com cert-authority ssh-ed25519 AAAB4...
 # A key that is accepted only for file signing.
 user2@example.com namespaces="file" ssh-ed25519 AAA41...
+# A FIDO key that may sign without requiring touch.
+user3@example.com no-touch-required sk-ssh-ed25519@openssh.com AAAAG...
 .Ed
 .Sh ENVIRONMENT
 .Bl -tag -width Ds
