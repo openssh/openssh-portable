@@ -106,10 +106,6 @@ tests(void)
 	TEST_START("check ECDSA signature");
 	check_sig("ecdsa.pub", "ecdsa.sig", msg, namespace);
 	TEST_DONE();
-
-	TEST_START("check ECDSA384-SK signature");
-	check_sig("ecdsa384_sk.pub", "ecdsa384_sk.sig", msg, namespace);
-	TEST_DONE();
 #endif
 
 	TEST_START("check ED25519 signature");
@@ -130,6 +126,10 @@ tests(void)
 #if defined(WITH_OPENSSL)
 	TEST_START("check ECDSA-SK signature");
 	check_sig("ecdsa_sk.pub", "ecdsa_sk.sig", msg, namespace);
+	TEST_DONE();
+
+	TEST_START("check ECDSA384-SK signature");
+	check_sig("ecdsa384_sk.pub", "ecdsa384_sk.sig", msg, namespace);
 	TEST_DONE();
 #endif
 
