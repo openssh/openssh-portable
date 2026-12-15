@@ -1,4 +1,4 @@
-/* $OpenBSD: clientloop.c,v 1.441 2026/12/15 10:13:09 djm Exp $ */
+/* $OpenBSD: clientloop.c,v 1.442 2026/12/15 10:14:58 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -2240,7 +2240,7 @@ hostspec_is_addr(const char *s)
  * the name that the keys are being updated for.
  */
 static int
-hostspec_is_complex(const char *hosts, const char *host)
+hostspec_is_complex(const char *hosts, const char *h)
 {
 	char *cp;
 	size_t len;
@@ -2261,9 +2261,9 @@ hostspec_is_complex(const char *hosts, const char *host)
 	 * another host too and that would be lost.
 	 */
 	len = cp - hosts;
-	if (strlen(host) != len || strncasecmp(hosts, host, len) != 0)
+	if (strlen(h) != len || strncasecmp(hosts, h, len) != 0)
 		return 1;
-	if (hostspec_is_addr(host) || !hostspec_is_addr(cp + 1))
+	if (hostspec_is_addr(h) || !hostspec_is_addr(cp + 1))
 		return 1;
 	return 0;
 }
