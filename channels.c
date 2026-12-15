@@ -1,4 +1,4 @@
-/* $OpenBSD: channels.c,v 1.498 2026/12/15 10:06:19 djm Exp $ */
+/* $OpenBSD: channels.c,v 1.499 2026/12/15 11:57:51 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -52,6 +52,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -5698,6 +5699,36 @@ is_path_to_xsocket(const char *display, char *path, size_t pathlen)
 }
 #endif
 
+static int
+parse_x11_display_number(const char *s, u_int maxval, u_int *displayp)
+{
+	const char *dot, *errstr = NULL;
+	char dispbuf[32];
+	size_t dlen;
+	u_int d;
+
+	if (s == NULL || !isdigit((u_char)*s))
+		return -1;
+	if ((dot = strchr(s, '.')) != NULL) {
+		dlen = (size_t)(dot - s);
+		if (dlen == 0 || dlen >= sizeof(dispbuf))
+			return -1;
+		memcpy(dispbuf, s, dlen);
+		dispbuf[dlen] = '\0';
+		if (!isdigit((u_char)dot[1]))
+			return -1;
+		(void)strtonum(dot + 1, 0, UINT_MAX, &errstr);
+		if (errstr != NULL)
+			return -1;
+		s = dispbuf;
+	}
+	d = (u_int)strtonum(s, 0, maxval, &errstr);
+	if (errstr != NULL)
+		return -1;
+	*displayp = d;
+	return 0;
+}
+
 int
 x11_connect_display(struct ssh *ssh)
 {
@@ -5744,8 +5775,8 @@ x11_connect_display(struct ssh *ssh)
 	if (strncmp(display, "unix:", 5) == 0 ||
 	    display[0] == ':') {
 		/* Connect to the unix domain socket. */
-		if (sscanf(strrchr(display, ':') + 1, "%u",
-		    &display_number) != 1) {
+		if (parse_x11_display_number(strrchr(display, ':') + 1,
+		    UINT_MAX, &display_number) != 0) {
 			error("Could not parse display number from DISPLAY: "
 			    "%.100s", display);
 			return -1;
@@ -5762,7 +5793,10 @@ x11_connect_display(struct ssh *ssh)
 	 * Connect to an inet socket.  The DISPLAY value is supposedly
 	 * hostname:d[.s], where hostname may also be numeric IP address.
 	 */
-	strlcpy(buf, display, sizeof(buf));
+	if (strlcpy(buf, display, sizeof(buf)) >= sizeof(buf)) {
+		error("DISPLAY too long: %.100s", display);
+		return -1;
+	}
 	cp = strchr(buf, ':');
 	if (!cp) {
 		error("Could not find ':' in DISPLAY: %.100s", display);
@@ -5773,8 +5807,8 @@ x11_connect_display(struct ssh *ssh)
 	 * buf now contains the host name.  But first we parse the
 	 * display number.
 	 */
-	if (sscanf(cp + 1, "%u", &display_number) != 1 ||
-	    display_number > UINT16_MAX - X11_BASE_PORT) {
+	if (parse_x11_display_number(cp + 1, UINT16_MAX - X11_BASE_PORT,
+	    &display_number) != 0) {
 		error("Could not parse display number from DISPLAY: %.100s",
 		    display);
 		return -1;
