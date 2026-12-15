@@ -1,4 +1,4 @@
-/* $OpenBSD: servconf.c,v 1.465 2026/12/14 02:14:05 djm Exp $ */
+/* $OpenBSD: servconf.c,v 1.466 2026/12/15 11:51:58 djm Exp $ */
 /*
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
  *                    All rights reserved
@@ -1133,6 +1133,26 @@ static const struct multistate multistate_warnweakcrypto[] = {
 };
 
 static int
+parse_int_list(const char *arg, int *vals, size_t maxvals)
+{
+	char *copy, *cp, *tok;
+	size_t n = 0;
+
+	if (arg == NULL || *arg == '\0')
+		return -1;
+	cp = copy = xstrdup(arg);
+	while ((tok = strsep(&cp, ":")) != NULL) {
+		if (n >= maxvals || atoi_err(tok, &vals[n]) != NULL) {
+			free(copy);
+			return -1;
+		}
+		n++;
+	}
+	free(copy);
+	return (int)n;
+}
+
+static int
 process_server_config_line_depth(ServerOptions *options, char *line,
     const char *filename, int linenum, int *activep,
     struct connection_info *connectinfo, int *inc_flags, int depth,
@@ -1140,6 +1160,7 @@ process_server_config_line_depth(ServerOptions *options, char *line,
 {
 	char *str, ***chararrayptr, **charptr, *arg, *arg2, *p, *keyword;
 	int cmdline = 0, *intptr, value, value2, value3, n, port, oactive, r;
+	int vals[3];
 	double dvalue, *doubleptr = NULL;
 	int ca_only = 0, found = 0;
 	SyslogFacility *log_facility_ptr;
@@ -1872,13 +1893,16 @@ process_server_config_line_depth(ServerOptions *options, char *line,
 			fatal("%s line %d: %s missing argument.",
 			    filename, linenum, keyword);
 		/* begin:rate:max */
-		if ((n = sscanf(arg, "%d:%d:%d",
-		    &value, &value2, &value3)) == 3) {
+		n = parse_int_list(arg, vals, 3);
+		if (n == 3) {
+			value = vals[0];
+			value2 = vals[1];
+			value3 = vals[2];
 			if (value > value3 || value2 > 100 || value2 < 1)
 				fatal("%s line %d: Invalid %s spec.",
 				    filename, linenum, keyword);
 		} else if (n == 1) {
-			value3 = value;
+			value = value3 = vals[0];
 			value2 = -1;
 		} else {
 			fatal("%s line %d: Invalid %s spec.",
@@ -1899,12 +1923,14 @@ process_server_config_line_depth(ServerOptions *options, char *line,
 		if (!arg || *arg == '\0')
 			fatal("%s line %d: %s missing argument.",
 			    filename, linenum, keyword);
-		switch (n = sscanf(arg, "%d:%d", &value, &value2)) {
+		switch (n = parse_int_list(arg, vals, 2)) {
 		case 2:
+			value2 = vals[1];
 			if (value2 < 0 || value2 > 128)
 				n = -1;
 			/* FALLTHROUGH */
 		case 1:
+			value = vals[0];
 			if (value < 0 || value > 32)
 				n = -1;
 		}
