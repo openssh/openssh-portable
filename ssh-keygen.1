@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-keygen.1,v 1.256 2026/12/15 01:09:59 danj Exp $
+.\"	$OpenBSD: ssh-keygen.1,v 1.257 2026/12/15 01:20:35 danj Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -304,7 +304,7 @@ flag determines the key length by selecting from one of three elliptic
 curve sizes: 256, 384 or 521 bits.
 Attempting to use bit lengths other than these three values for ECDSA keys
 will fail.
-ECDSA-SK, ECDSA384-SK, Ed25519 and Ed25519-SK keys have a fixed length and the
+Other type of keys have a fixed length and the
 .Fl b
 flag will be ignored.
 .It Fl C Ar comment
