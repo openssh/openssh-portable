@@ -1,4 +1,4 @@
-/* $OpenBSD: session.c,v 1.358 2026/12/12 11:34:59 djm Exp $ */
+/* $OpenBSD: session.c,v 1.359 2026/12/15 05:22:25 djm Exp $ */
 /*
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
  *                    All rights reserved
@@ -2123,7 +2123,7 @@ session_signal_req(struct ssh *ssh, Session *s)
 		goto out;
 	}
 	if ((sig = name2sig(signame)) == -1) {
-		error_f("unsupported signal \"%s\"", signame);
+		error_f("unsupported signal \"%.64s\"", signame);
 		goto out;
 	}
 	if (s->pid <= 0) {
