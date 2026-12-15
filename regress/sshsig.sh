@@ -1,4 +1,4 @@
-#	$OpenBSD: sshsig.sh,v 1.20 2026/12/12 10:26:07 djm Exp $
+#	$OpenBSD: sshsig.sh,v 1.21 2026/12/15 05:05:38 djm Exp $
 #	Placed in the Public Domain.
 
 tid="sshsig"
@@ -564,6 +564,72 @@ for t in $SIGNKEYS; do
 	esac
 	rm -f $OBJ/sigcrit $OBJ/sigcrit.pub $OBJ/sigcrit-cert.pub
 
+done
+
+# Signatures from FIDO keys that lack user presence require explicit opt-in.
+for t in $SSH_KEYTYPES ; do
+	case "$t" in
+		sk-*) ;;
+		*) continue ;;
+	esac
+	verbose "$tid: check no-touch-required for $t"
+	notouch=$OBJ/sshsig-notouch
+	sigfile=${OBJ}/sshsig-notouch-${t}.sig
+	rm -f $notouch $notouch.pub $notouch-cert.pub
+	${SSHKEYGEN} -q -t $t -f $notouch -N '' -O no-touch-required \
+		|| fatal "couldn't generate key"
+	${SSHKEYGEN} -vvv -Y sign -f $notouch -n $sig_namespace \
+		< $DATA > $sigfile 2>/dev/null || \
+		fail "sign using no-touch-required $t failed"
+
+	trace "$tid: key type $t verify no-touch signature"
+	(printf "$sig_principal " ; cat $notouch.pub) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 && \
+		fail "accepted signature for $t key without user presence"
+
+	trace "$tid: key type $t verify no-touch signature, touch-required"
+	(printf "$sig_principal touch-required " ;
+	 cat $notouch.pub) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 && \
+		fail "accepted signature for $t key with touch-required"
+
+	trace "$tid: key type $t verify no-touch signature, no-touch-required"
+	(printf "$sig_principal no-touch-required " ;
+	 cat $notouch.pub) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed signature for $t key with no-touch-required"
+
+	# Same, but for a certificate accepted via a CA.
+	${SSHKEYGEN} -q -s $CA_PRIV -z $$ \
+	    -I "regress signature key for $USER" \
+	    -n $sig_principal $notouch || \
+		fatal "couldn't sign ${t}"
+	${SSHKEYGEN} -vvv -Y sign -f $notouch-cert.pub -n $sig_namespace \
+		< $DATA > $sigfile 2>/dev/null || \
+		fail "sign using no-touch-required $t cert failed"
+
+	trace "$tid: key type $t verify no-touch cert signature"
+	(printf "$sig_principal cert-authority " ;
+	 cat $CA_PUB) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 && \
+		fail "accepted signature for $t cert without user presence"
+
+	trace "$tid: key type $t verify no-touch cert signature, no-touch-required"
+	(printf "$sig_principal cert-authority,no-touch-required " ;
+	 cat $CA_PUB) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed signature for $t cert with no-touch-required"
+	rm -f $notouch $notouch.pub $notouch-cert.pub
 done
 
 # Certificate principals are matched against allowed_signers as a whole, so
