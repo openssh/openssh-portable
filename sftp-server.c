@@ -77,6 +77,9 @@ static int init_done;
 /* Disable writes */
 static int readonly;
 
+/* Allow opening files and directories on procfs (Linux only) */
+static int allow_procfs;
+
 /* Requests that are allowed/denied */
 static char *request_allowlist, *request_denylist;
 
@@ -794,6 +797,10 @@ process_open(uint32_t id)
 		fd = open(name, flags, mode);
 		if (fd == -1) {
 			status = errno_to_portable(errno);
+		} else if (!allow_procfs && platform_fd_is_procfs(fd)) {
+			verbose("Refusing open request on procfs");
+			close(fd);
+			status = SSH2_FX_PERMISSION_DENIED;
 		} else {
 			handle = handle_new(HANDLE_FILE, name, fd, flags, NULL);
 			if (handle < 0) {
@@ -1141,6 +1148,12 @@ process_opendir(uint32_t id)
 		status = SSH2_FX_FAILURE;
 	} else if ((dirp = opendir(path)) == NULL) {
 		status = errno_to_portable(errno);
+#ifdef HAVE_DIRFD
+	} else if (!allow_procfs && platform_fd_is_procfs(dirfd(dirp))) {
+		verbose("Refusing opendir request on procfs");
+		closedir(dirp);
+		status = SSH2_FX_PERMISSION_DENIED;
+#endif
 	} else {
 		handle = handle_new(HANDLE_DIR, path, 0, 0, dirp);
 		if (handle < 0) {
@@ -1942,7 +1955,7 @@ sftp_server_usage(void)
 
 	fprintf(stderr,
 	    "usage: %s [-ehR] [-d start_directory] [-f log_facility] "
-	    "[-l log_level]\n\t[-P denied_requests] "
+	    "[-l log_level]\n\t[-O option] [-P denied_requests] "
 	    "[-p allowed_requests] [-u umask]\n"
 	    "       %s -Q protocol_feature\n",
 	    __progname, __progname);
@@ -1967,7 +1980,7 @@ sftp_server_main(int argc, char **argv, struct passwd *user_pw)
 	pw = pwcopy(user_pw);
 
 	while (!skipargs && (ch = getopt(argc, argv,
-	    "d:f:l:P:p:Q:u:cehR")) != -1) {
+	    "d:f:l:O:P:p:Q:u:cehR")) != -1) {
 		switch (ch) {
 		case 'Q':
 			if (strcasecmp(optarg, "requests") != 0) {
@@ -2010,6 +2023,15 @@ sftp_server_main(int argc, char **argv, struct passwd *user_pw)
 			homedir = percent_expand(cp, "d", user_pw->pw_dir,
 			    "u", user_pw->pw_name, "U", uidstr, (char *)NULL);
 			free(cp);
+			break;
+		case 'O':
+#ifdef LINUX_NO_PROCFS
+			if (strcmp(optarg, "allow-procfs") == 0) {
+				allow_procfs = 1;
+				break;
+			}
+#endif
+			fatal("Unknown -O option");
 			break;
 		case 'p':
 			if (request_allowlist != NULL)

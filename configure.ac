@@ -990,6 +990,9 @@ int main(void) { if (NSVersionOfRunTimeLibrary("System") >= (60 << 16))
 	AC_DEFINE([_PATH_BTMP], ["/var/log/btmp"], [log for bad login attempts])
 	AC_DEFINE([USE_BTMP])
 	AC_DEFINE([LINUX_OOM_ADJUST], [1], [Adjust Linux out-of-memory killer])
+	AC_CHECK_HEADERS([linux/magic.h])
+	AC_DEFINE([LINUX_NO_PROCFS], [1],
+		[Refuse opening files on procfs in sftp-server on Linux])
 	AC_DEFINE([SSH_INACT_STYLE_DAYS_AFTER_EXPIRY], [1],
 		[Define if shadow password sp_inact is interpreted as the
 		number of days after password expiry to lock an account])
