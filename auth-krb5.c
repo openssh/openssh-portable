@@ -165,7 +165,13 @@ auth_krb5_password(Authctxt *authctxt, const char *password)
 	if (problem)
 		goto out;
 
-	if (!krb5_kuserok(authctxt->krb5_ctx, authctxt->krb5_user,
+	/*
+	 * The KDC may have issued the ticket to a principal other than the
+	 * one requested (e.g. "canonicalize = true" in krb5.conf), so
+	 * authorise and record creds.client, the principal that was
+	 * actually authenticated, and not the name we asked for.
+	 */
+	if (!krb5_kuserok(authctxt->krb5_ctx, creds.client,
 	    authctxt->pw->pw_name)) {
 		problem = -1;
 		goto out;
@@ -177,7 +183,7 @@ auth_krb5_password(Authctxt *authctxt, const char *password)
 		goto out;
 
 	problem = krb5_cc_initialize(authctxt->krb5_ctx,
-	    authctxt->krb5_fwd_ccache, authctxt->krb5_user);
+	    authctxt->krb5_fwd_ccache, creds.client);
 	if (problem)
 		goto out;
 
