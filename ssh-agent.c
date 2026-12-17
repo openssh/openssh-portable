@@ -2138,6 +2138,25 @@ handle_socket_read(u_int socknum)
 }
 
 static int
+drain_input_messages(u_int socknum)
+{
+	int r;
+
+	for (;;) {
+		if ((r = sshbuf_check_reserve(sockets[socknum].output,
+		    AGENT_MAX_LEN)) != 0) {
+			if (r != SSH_ERR_NO_BUFFER_SPACE)
+				fatal_fr(r, "reserve");
+			return 0;
+		}
+		if ((r = process_message(socknum)) == -1)
+			return -1;
+		else if (r == 0)
+			return 0;
+	}
+}
+
+static int
 handle_conn_read(u_int socknum)
 {
 	char buf[AGENT_RBUF_LEN];
@@ -2156,13 +2175,7 @@ handle_conn_read(u_int socknum)
 	if ((r = sshbuf_put(sockets[socknum].input, buf, len)) != 0)
 		fatal_fr(r, "compose");
 	explicit_bzero(buf, sizeof(buf));
-	for (;;) {
-		if ((r = process_message(socknum)) == -1)
-			return -1;
-		else if (r == 0)
-			break;
-	}
-	return 0;
+	return drain_input_messages(socknum);
 }
 
 static int
@@ -2186,6 +2199,8 @@ handle_conn_write(u_int socknum)
 	}
 	if ((r = sshbuf_consume(sockets[socknum].output, len)) != 0)
 		fatal_fr(r, "consume");
+	if (sshbuf_len(sockets[socknum].input) > 0)
+		return drain_input_messages(socknum);
 	return 0;
 }
 
@@ -2289,7 +2304,7 @@ prepare_poll(struct pollfd **pfdp, size_t *npfdp, struct timespec *timeoutp, u_i
 			break;
 		case AUTH_CONNECTION:
 			pfd[j].fd = sockets[i].fd;
-			pfd[j].revents = 0;
+			pfd[j].revents = pfd[j].events = 0;
 			/*
 			 * Only prepare to read if we can handle a full-size
 			 * input read buffer and enqueue a max size reply..
