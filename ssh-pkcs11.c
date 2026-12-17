@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-pkcs11.c,v 1.81 2026/12/14 02:21:32 djm Exp $ */
+/* $OpenBSD: ssh-pkcs11.c,v 1.82 2026/12/17 03:56:29 djm Exp $ */
 /*
  * Copyright (c) 2010 Markus Friedl.  All rights reserved.
  * Copyright (c) 2014 Pedro Martelletto. All rights reserved.
@@ -393,6 +393,40 @@ pkcs11_get_key(struct pkcs11_key *k11, CK_MECHANISM_TYPE mech_type)
 	return (0);
 }
 
+/*
+ * Complete the signing operation that was started by pkcs11_get_key().
+ * C_Sign() terminates the operation in every case except when it returns
+ * CKR_BUFFER_TOO_SMALL. An operation that is left active causes every
+ * subsequent C_SignInit() on the session to fail with CKR_OPERATION_ACTIVE,
+ * so finish it using a buffer that is large enough for any signature and
+ * discard the result. The caller's buffer was sized for the public key, so
+ * a signature that doesn't fit it could not have been valid anyway.
+ */
+static CK_RV
+pkcs11_do_sign(struct pkcs11_key *k11, CK_BYTE *data, CK_ULONG datalen,
+    CK_BYTE *sig, CK_ULONG *siglenp)
+{
+	struct pkcs11_slotinfo	*si;
+	CK_FUNCTION_LIST	*f;
+	CK_BYTE			 tmp[SSHBUF_MAX_BIGNUM];
+	CK_ULONG		 tmplen = sizeof(tmp);
+	CK_RV			 rv, rv2;
+
+	f = k11->provider->function_list;
+	si = &k11->provider->slotinfo[k11->slotidx];
+
+	rv = f->C_Sign(si->session, data, datalen, sig, siglenp);
+	if (rv != CKR_BUFFER_TOO_SMALL)
+		return rv;
+	error_f("signature too large for key (need %lu bytes)",
+	    (u_long)*siglenp);
+	if ((rv2 = f->C_Sign(si->session, data, datalen, tmp,
+	    &tmplen)) != CKR_OK)
+		error_f("C_Sign failed: %lu", rv2);
+	explicit_bzero(tmp, sizeof(tmp));
+	return rv;
+}
+
 /* record the key information later use lookup by keyblob */
 static int
 pkcs11_record_key(struct pkcs11_provider *provider, CK_ULONG slotidx,
@@ -541,8 +575,6 @@ pkcs11_sign_rsa(struct sshkey *key,
     const char *sk_pin, u_int compat)
 {
 	struct pkcs11_key	*k11;
-	struct pkcs11_slotinfo	*si;
-	CK_FUNCTION_LIST	*f;
 	CK_ULONG		slen = 0;
 	CK_RV			rv;
 	int			hashalg, r, diff, siglen, ret = -1;
@@ -568,9 +600,6 @@ pkcs11_sign_rsa(struct sshkey *key,
 		return SSH_ERR_AGENT_FAILURE;
 	}
 
-	f = k11->provider->function_list;
-	si = &k11->provider->slotinfo[k11->slotidx];
-
 	if ((siglen = EVP_PKEY_size(key->pkey)) <= 0)
 		return SSH_ERR_INVALID_ARGUMENT;
 	sig = xmalloc(siglen);
@@ -594,8 +623,7 @@ pkcs11_sign_rsa(struct sshkey *key,
 	    oid_dgst + oid_len, dgst_len)) == -1)
 		fatal_fr(r, "hash failed");
 
-	/* XXX handle CKR_BUFFER_TOO_SMALL */
-	if ((rv = f->C_Sign(si->session, (CK_BYTE *)oid_dgst,
+	if ((rv = pkcs11_do_sign(k11, (CK_BYTE *)oid_dgst,
 	    oid_dgst_len, sig, &slen)) != CKR_OK) {
 		error("C_Sign failed: %lu", rv);
 		goto done;
@@ -630,8 +658,6 @@ pkcs11_sign_ecdsa(struct sshkey *key,
     const char *sk_pin, u_int compat)
 {
 	struct pkcs11_key	*k11;
-	struct pkcs11_slotinfo	*si;
-	CK_FUNCTION_LIST	*f;
 	CK_ULONG		slen = 0, bnlen;
 	CK_RV			rv;
 	BIGNUM			*sig_r = NULL, *sig_s = NULL;
@@ -657,9 +683,6 @@ pkcs11_sign_ecdsa(struct sshkey *key,
 	debug3_f("sign using provider %s slotidx %lu",
 	    k11->provider->name, (u_long)k11->slotidx);
 
-	f = k11->provider->function_list;
-	si = &k11->provider->slotinfo[k11->slotidx];
-
 	/* Prepare digest to be signed */
 	if ((hashalg = sshkey_ec_nid_to_hash_alg(key->ecdsa_nid)) == -1)
 		fatal_f("couldn't determine ECDSA hash alg");
@@ -675,8 +698,7 @@ pkcs11_sign_ecdsa(struct sshkey *key,
 	sig = xmalloc(siglen);
 	slen = (CK_ULONG)siglen;
 
-	/* XXX handle CKR_BUFFER_TOO_SMALL */
-	rv = f->C_Sign(si->session, (CK_BYTE *)dgst, dgst_len, sig, &slen);
+	rv = pkcs11_do_sign(k11, (CK_BYTE *)dgst, dgst_len, sig, &slen);
 	if (rv != CKR_OK) {
 		error("C_Sign failed: %lu", rv);
 		goto done;
@@ -715,8 +737,6 @@ pkcs11_sign_ed25519(struct sshkey *key,
     const char *sk_pin, u_int compat)
 {
 	struct pkcs11_key	*k11;
-	struct pkcs11_slotinfo	*si;
-	CK_FUNCTION_LIST	*f;
 	CK_ULONG		slen = 0;
 	CK_RV			rv;
 	u_char			*sig = NULL;
@@ -741,16 +761,13 @@ pkcs11_sign_ed25519(struct sshkey *key,
 	debug3_f("sign using provider %s slotidx %lu",
 	    k11->provider->name, (u_long)k11->slotidx);
 
-	f = k11->provider->function_list;
-	si = &k11->provider->slotinfo[k11->slotidx];
-
 	/* copy data as C_Sign() takes a non-const pointer; datalen may be 0 */
 	xdata = xmalloc(MAXIMUM(datalen, 1));
 	memcpy(xdata, data, datalen);
 	sig = xmalloc(crypto_sign_ed25519_BYTES);
 	slen = crypto_sign_ed25519_BYTES;
 
-	rv = f->C_Sign(si->session, xdata, datalen, sig, &slen);
+	rv = pkcs11_do_sign(k11, xdata, datalen, sig, &slen);
 	if (rv != CKR_OK) {
 		error("C_Sign failed: %lu", rv);
 		goto done;
