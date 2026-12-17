@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor_wrap.h,v 1.56 2026/12/14 22:00:38 markus Exp $ */
+/* $OpenBSD: monitor_wrap.h,v 1.57 2026/12/17 03:28:46 djm Exp $ */
 
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
@@ -70,7 +70,7 @@ OM_uint32 mm_ssh_gssapi_server_ctx(Gssctxt **, gss_OID);
 OM_uint32 mm_ssh_gssapi_accept_ctx(Gssctxt *,
    gss_buffer_desc *, gss_buffer_desc *, OM_uint32 *);
 int mm_ssh_gssapi_userok(char *user);
-OM_uint32 mm_ssh_gssapi_checkmic(Gssctxt *, gss_buffer_t, gss_buffer_t);
+OM_uint32 mm_ssh_gssapi_checkmic(Gssctxt *, gss_buffer_t);
 #endif
 
 #ifdef USE_PAM

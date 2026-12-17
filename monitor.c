@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.278 2026/12/14 22:00:38 markus Exp $ */
+/* $OpenBSD: monitor.c,v 1.279 2026/12/17 03:28:46 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -91,6 +91,7 @@
 
 #ifdef GSSAPI
 static Gssctxt *gsscontext = NULL;
+static int gss_mic_ok = 0;	/* context bound to session by verified MIC */
 #endif
 
 /* Imports */
@@ -2064,6 +2065,9 @@ mm_answer_gss_setup_ctx(struct ssh *ssh, int sock, struct sshbuf *m)
 		fatal_f("GSSAPI authentication not allowed");
 
 	ssh_gssapi_cleanup_global_client();
+	gss_mic_ok = 0;
+	monitor_permit(mon_dispatch, MONITOR_REQ_GSSCHECKMIC, 0);
+	monitor_permit(mon_dispatch, MONITOR_REQ_GSSUSEROK, 0);
 
 	if ((r = sshbuf_get_string(m, &p, &len)) != 0)
 		fatal_fr(r, "parse");
@@ -2104,6 +2108,7 @@ mm_answer_gss_accept_ctx(struct ssh *ssh, int sock, struct sshbuf *m)
 
 	if (!options.gss_authentication)
 		fatal_f("GSSAPI authentication not enabled");
+	gss_mic_ok = 0;
 
 	if ((r = ssh_gssapi_get_buffer_desc(m, &in)) != 0)
 		fatal_fr(r, "ssh_gssapi_get_buffer_desc");
@@ -2120,9 +2125,11 @@ mm_answer_gss_accept_ctx(struct ssh *ssh, int sock, struct sshbuf *m)
 	gss_release_buffer(&minor, &out);
 
 	if (major == GSS_S_COMPLETE) {
+		int need_mic = (flags & GSS_C_INTEG_FLAG) != 0;
+
 		monitor_permit(mon_dispatch, MONITOR_REQ_GSSSTEP, 0);
-		monitor_permit(mon_dispatch, MONITOR_REQ_GSSUSEROK, 1);
-		monitor_permit(mon_dispatch, MONITOR_REQ_GSSCHECKMIC, 1);
+		monitor_permit(mon_dispatch, MONITOR_REQ_GSSCHECKMIC, need_mic);
+		monitor_permit(mon_dispatch, MONITOR_REQ_GSSUSEROK, !need_mic);
 	}
 	return (0);
 }
@@ -2131,19 +2138,39 @@ int
 mm_answer_gss_checkmic(struct ssh *ssh, int sock, struct sshbuf *m)
 {
 	gss_buffer_desc gssbuf, mic;
+	struct sshbuf *b, *sid;
 	OM_uint32 ret;
 	int r;
 
 	if (!options.gss_authentication)
 		fatal_f("GSSAPI authentication not enabled");
 
-	if ((r = ssh_gssapi_get_buffer_desc(m, &gssbuf)) != 0 ||
-	    (r = ssh_gssapi_get_buffer_desc(m, &mic)) != 0)
+	if ((r = ssh_gssapi_get_buffer_desc(m, &mic)) != 0)
 		fatal_fr(r, "ssh_gssapi_get_buffer_desc");
+
+	/*
+	 * Construct the expected MIC data from our own session ID, user
+	 * and service so that the MIC binds the GSSAPI context to this
+	 * session (RFC 4462 section 3.5).
+	 */
+	if (session_id2 == NULL || session_id2_len == 0)
+		fatal_f("no session ID");
+	if (authctxt->user == NULL || authctxt->service == NULL)
+		fatal_f("incomplete authctxt");
+	if ((b = sshbuf_new()) == NULL)
+		fatal_f("sshbuf_new");
+	if ((sid = sshbuf_from(session_id2, session_id2_len)) == NULL)
+		fatal_f("sshbuf_from");
+	ssh_gssapi_buildmic(b, authctxt->user, authctxt->service,
+	    "gssapi-with-mic", sid);
+	if ((gssbuf.value = sshbuf_mutable_ptr(b)) == NULL)
+		fatal_f("sshbuf_mutable_ptr");
+	gssbuf.length = sshbuf_len(b);
 
 	ret = ssh_gssapi_checkmic(gsscontext, &gssbuf, &mic);
 
-	free(gssbuf.value);
+	sshbuf_free(b);
+	sshbuf_free(sid);
 	free(mic.value);
 
 	sshbuf_reset(m);
@@ -2152,8 +2179,13 @@ mm_answer_gss_checkmic(struct ssh *ssh, int sock, struct sshbuf *m)
 
 	mm_request_send(sock, MONITOR_ANS_GSSCHECKMIC, m);
 
-	if (!GSS_ERROR(ret))
+	if (ret == GSS_S_COMPLETE) {
+		gss_mic_ok = 1;
 		monitor_permit(mon_dispatch, MONITOR_REQ_GSSUSEROK, 1);
+	} else {
+		gss_mic_ok = 0;
+		ssh_gssapi_cleanup_global_client();
+	}
 
 	return (0);
 }
@@ -2167,7 +2199,9 @@ mm_answer_gss_userok(struct ssh *ssh, int sock, struct sshbuf *m)
 	if (!options.gss_authentication)
 		fatal_f("GSSAPI authentication not enabled");
 
-	authenticated = authctxt->valid && ssh_gssapi_userok(authctxt->pw);
+	authenticated = authctxt->valid && gss_mic_ok &&
+	    ssh_gssapi_userok(authctxt->pw);
+	gss_mic_ok = 0;
 
 	sshbuf_reset(m);
 	if ((r = sshbuf_put_u32(m, authenticated)) != 0)

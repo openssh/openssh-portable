@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor_wrap.c,v 1.155 2026/12/14 22:00:38 markus Exp $ */
+/* $OpenBSD: monitor_wrap.c,v 1.156 2026/12/17 03:28:46 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -1085,7 +1085,7 @@ mm_ssh_gssapi_accept_ctx(Gssctxt *ctx, gss_buffer_desc *in,
 }
 
 OM_uint32
-mm_ssh_gssapi_checkmic(Gssctxt *ctx, gss_buffer_t gssbuf, gss_buffer_t gssmic)
+mm_ssh_gssapi_checkmic(Gssctxt *ctx, gss_buffer_t gssmic)
 {
 	struct sshbuf *m;
 	OM_uint32 major;
@@ -1093,8 +1093,7 @@ mm_ssh_gssapi_checkmic(Gssctxt *ctx, gss_buffer_t gssbuf, gss_buffer_t gssmic)
 
 	if ((m = sshbuf_new()) == NULL)
 		fatal_f("sshbuf_new failed");
-	if ((r = sshbuf_put_string(m, gssbuf->value, gssbuf->length)) != 0 ||
-	    (r = sshbuf_put_string(m, gssmic->value, gssmic->length)) != 0)
+	if ((r = sshbuf_put_string(m, gssmic->value, gssmic->length)) != 0)
 		fatal_fr(r, "assemble");
 
 	mm_request_send(pmonitor->m_recvfd, MONITOR_REQ_GSSCHECKMIC, m);

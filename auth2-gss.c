@@ -1,4 +1,4 @@
-/* $OpenBSD: auth2-gss.c,v 1.44 2026/12/17 03:20:40 djm Exp $ */
+/* $OpenBSD: auth2-gss.c,v 1.45 2026/12/17 03:28:46 djm Exp $ */
 
 /*
  * Copyright (c) 2001-2003 Simon Wilkinson. All rights reserved.
@@ -276,8 +276,7 @@ input_gssapi_mic(int type, uint32_t plen, struct ssh *ssh)
 	Authctxt *authctxt = ssh->authctxt;
 	Gssctxt *gssctxt;
 	int r, authenticated = 0;
-	struct sshbuf *b;
-	gss_buffer_desc mic, gssbuf;
+	gss_buffer_desc mic;
 	u_char *p;
 	size_t len;
 	double tstart = monotime_double();
@@ -289,23 +288,14 @@ input_gssapi_mic(int type, uint32_t plen, struct ssh *ssh)
 
 	if ((r = sshpkt_get_string(ssh, &p, &len)) != 0)
 		fatal_fr(r, "parse packet");
-	if ((b = sshbuf_new()) == NULL)
-		fatal_f("sshbuf_new failed");
 	mic.value = p;
 	mic.length = len;
-	ssh_gssapi_buildmic(b, authctxt->user, authctxt->service,
-	    "gssapi-with-mic", ssh->kex->session_id);
 
-	if ((gssbuf.value = sshbuf_mutable_ptr(b)) == NULL)
-		fatal_f("sshbuf_mutable_ptr failed");
-	gssbuf.length = sshbuf_len(b);
-
-	if (!GSS_ERROR(mm_ssh_gssapi_checkmic(gssctxt, &gssbuf, &mic)))
+	if (mm_ssh_gssapi_checkmic(gssctxt, &mic) == GSS_S_COMPLETE)
 		authenticated = mm_ssh_gssapi_userok(authctxt->user);
 	else
 		logit("GSSAPI MIC check failed");
 
-	sshbuf_free(b);
 	free(mic.value);
 
 	if (!authenticated)
