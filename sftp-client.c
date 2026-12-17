@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-client.c,v 1.195 2026/12/15 04:26:04 djm Exp $ */
+/* $OpenBSD: sftp-client.c,v 1.196 2026/12/17 04:14:27 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -55,6 +55,13 @@
 
 extern volatile sig_atomic_t interrupted;
 extern int showprogress;
+
+/*
+ * Maximum memory to spend on directory entries received from the server.
+ * Counted across all listings held at one time, as recursive transfers and
+ * multi-level globs hold one for each directory level.
+ */
+#define MAX_DIRENT_MEM (256 * 1024 * 1024)
 
 /* Default size of buffer for up/download (fix sftp.1 scp.1 if changed) */
 #define DEFAULT_COPY_BUFLEN	32768
@@ -684,13 +691,23 @@ sftp_close(struct sftp_conn *conn, const u_char *handle, u_int handle_len)
 }
 
 
+/* Memory charged for the directory entries currently held */
+static size_t dirent_mem;
+
+static size_t
+dirent_size(const char *filename, const char *longname)
+{
+	return sizeof(SFTP_DIRENT *) + sizeof(SFTP_DIRENT) +
+	    strlen(filename) + 1 + strlen(longname) + 1;
+}
+
 static int
 sftp_lsreaddir(struct sftp_conn *conn, const char *path, int print_flag,
     SFTP_DIRENT ***dir)
 {
 	struct sshbuf *msg;
 	u_int count, id, i, expected_id, ents = 0;
-	size_t handle_len;
+	size_t handle_len, len;
 	u_char type, *handle;
 	int status = SSH2_FX_FAILURE;
 	int r;
@@ -796,6 +813,15 @@ sftp_lsreaddir(struct sftp_conn *conn, const char *path, int print_flag,
 				error("Server sent suspect path \"%s\" "
 				    "during readdir of \"%s\"", filename, path);
 			} else if (dir) {
+				len = dirent_size(filename, longname);
+				if (len > MAX_DIRENT_MEM - dirent_mem) {
+					error("Too many directory entries "
+					    "reading \"%s\"", path);
+					free(filename);
+					free(longname);
+					goto out;
+				}
+				dirent_mem += len;
 				*dir = xreallocarray(*dir, ents + 2, sizeof(**dir));
 				(*dir)[ents] = xcalloc(1, sizeof(***dir));
 				(*dir)[ents]->filename = xstrdup(filename);
@@ -841,6 +867,7 @@ void sftp_free_dirents(SFTP_DIRENT **s)
 	if (s == NULL)
 		return;
 	for (i = 0; s[i]; i++) {
+		dirent_mem -= dirent_size(s[i]->filename, s[i]->longname);
 		free(s[i]->filename);
 		free(s[i]->longname);
 		free(s[i]);
