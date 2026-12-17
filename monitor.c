@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.279 2026/12/17 03:28:46 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.280 2026/12/17 06:59:17 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -1190,6 +1190,7 @@ int
 mm_answer_bsdauthrespond(struct ssh *ssh, int sock, struct sshbuf *m)
 {
 	char *response;
+	size_t resplen;
 	int r, authok;
 
 	if (!options.kbd_interactive_authentication)
@@ -1197,13 +1198,13 @@ mm_answer_bsdauthrespond(struct ssh *ssh, int sock, struct sshbuf *m)
 	if (authctxt->as == NULL)
 		fatal_f("no bsd auth session");
 
-	if ((r = sshbuf_get_cstring(m, &response, NULL)) != 0)
+	if ((r = sshbuf_get_cstring(m, &response, &resplen)) != 0)
 		fatal_fr(r, "parse");
 	authok = options.kbd_interactive_authentication &&
 	    auth_userresponse(authctxt->as, response, 0);
 	authctxt->as = NULL;
-	debug3_f("<%s> = <%d>", response, authok);
-	free(response);
+	debug3_f("authok = %d", authok);
+	freezero(response, resplen);
 
 	sshbuf_reset(m);
 	if ((r = sshbuf_put_u32(m, authok)) != 0)

@@ -1,4 +1,4 @@
-/* $OpenBSD: auth-bsdauth.c,v 1.16 2026/02/06 01:24:36 djm Exp $ */
+/* $OpenBSD: auth-bsdauth.c,v 1.17 2026/12/17 06:59:17 djm Exp $ */
 /*
  * Copyright (c) 2001 Markus Friedl.  All rights reserved.
  *
@@ -109,7 +109,7 @@ bsdauth_respond(void *ctx, u_int numresponses, char **responses)
 
 	authok = auth_userresponse(authctxt->as, responses[0], 0);
 	authctxt->as = NULL;
-	debug3("bsdauth_respond: <%s> = <%d>", responses[0], authok);
+	debug3("bsdauth_respond: authok = %d", authok);
 
 	return (authok == 0) ? -1 : 0;
 }
