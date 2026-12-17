@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-pkcs11.c,v 1.82 2026/12/17 03:56:29 djm Exp $ */
+/* $OpenBSD: ssh-pkcs11.c,v 1.83 2026/12/17 04:04:39 djm Exp $ */
 /*
  * Copyright (c) 2010 Markus Friedl.  All rights reserved.
  * Copyright (c) 2014 Pedro Martelletto. All rights reserved.
@@ -52,6 +52,8 @@
 #include "xmalloc.h"
 #include "crypto_api.h"
 
+#define SSH_P11_MAX_KEYID_LEN	(64 * 1024)
+
 struct pkcs11_slotinfo {
 	CK_TOKEN_INFO		token;
 	CK_SESSION_HANDLE	session;
@@ -78,7 +80,7 @@ struct pkcs11_key {
 	struct pkcs11_provider	*provider;
 	CK_ULONG		slotidx;
 	char			*keyid;
-	int			keyid_len;
+	size_t			keyid_len;
 	TAILQ_ENTRY(pkcs11_key)	next;
 };
 
@@ -458,6 +460,12 @@ pkcs11_record_key(struct pkcs11_provider *provider, CK_ULONG slotidx,
 			sshbuf_free(keyblob);
 			return -1;
 		}
+	}
+
+	if (keyid_attrib->ulValueLen == CK_UNAVAILABLE_INFORMATION ||
+	    keyid_attrib->ulValueLen > SSH_P11_MAX_KEYID_LEN) {
+		error("invalid keyid length %lu", keyid_attrib->ulValueLen);
+		return -1;
 	}
 
 	k11 = xcalloc(1, sizeof(*k11));
