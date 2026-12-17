@@ -123,6 +123,13 @@ extern char *__progname;
 #define SSH_SCP_LEGACY_DISABLE_ENV	"SSH_SCP_LEGACY_DISABLE"
 #define COPY_BUFLEN			16384
 
+/* Directory separator characters */
+#ifdef HAVE_CYGWIN
+# define SCP_DIRECTORY_CHARS		"/\\"
+#else
+# define SCP_DIRECTORY_CHARS		"/"
+#endif
+
 int do_cmd(char *, char *, char *, int, int, char *, int *, int *, pid_t *);
 int do_cmd2(char *, char *, int, char *, int, int);
 
@@ -1885,7 +1892,7 @@ sink(int argc, char **argv, const char *src)
 			SCREWUP("size out of range");
 		size = (off_t)ull;
 
-		if (*cp == '\0' || strchr(cp, '/') != NULL ||
+		if (*cp == '\0' || strpbrk(cp, SCP_DIRECTORY_CHARS) != NULL ||
 		    strcmp(cp, ".") == 0 || strcmp(cp, "..") == 0) {
 			run_err("error: unexpected filename: %s", cp);
 			exit(1);
