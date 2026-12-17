@@ -1,4 +1,4 @@
-/* $OpenBSD: auth2-gss.c,v 1.43 2026/10/30 01:30:55 djm Exp $ */
+/* $OpenBSD: auth2-gss.c,v 1.44 2026/12/17 03:20:40 djm Exp $ */
 
 /*
  * Copyright (c) 2001-2003 Simon Wilkinson. All rights reserved.
@@ -181,8 +181,7 @@ input_gssapi_token(int type, uint32_t plen, struct ssh *ssh)
 		    authctxt->user,
 		    ssh_remote_ipaddr(ssh), ssh_remote_port(ssh));
 		authctxt->postponed = 0;
-		ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_TOKEN, NULL);
-		ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_ERRTOK, NULL);
+		auth2_gssapi_stop(ssh);
 		userauth_finish(ssh, 0, "gssapi-with-mic", NULL);
 	} else {
 		if (send_tok.length != 0) {
@@ -232,10 +231,7 @@ input_gssapi_errtok(int type, uint32_t plen, struct ssh *ssh)
 	    authctxt->user,
 	    ssh_remote_ipaddr(ssh), ssh_remote_port(ssh));
 	authctxt->postponed = 0;
-	ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_TOKEN, NULL);
-	ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_ERRTOK, NULL);
-	ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_MIC, NULL);
-	ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_EXCHANGE_COMPLETE, NULL);
+	auth2_gssapi_stop(ssh);
 	userauth_finish(ssh, 0, "gssapi-with-mic", NULL);
 	return 0;
 }
@@ -269,10 +265,7 @@ input_gssapi_exchange_complete(int type, uint32_t plen, struct ssh *ssh)
 		auth_failure_delay(authctxt, tstart);
 
 	authctxt->postponed = 0;
-	ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_TOKEN, NULL);
-	ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_ERRTOK, NULL);
-	ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_MIC, NULL);
-	ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_EXCHANGE_COMPLETE, NULL);
+	auth2_gssapi_stop(ssh);
 	userauth_finish(ssh, authenticated, "gssapi-with-mic", NULL);
 	return 0;
 }
@@ -319,12 +312,18 @@ input_gssapi_mic(int type, uint32_t plen, struct ssh *ssh)
 		auth_failure_delay(authctxt, tstart);
 
 	authctxt->postponed = 0;
+	auth2_gssapi_stop(ssh);
+	userauth_finish(ssh, authenticated, "gssapi-with-mic", NULL);
+	return 0;
+}
+
+void
+auth2_gssapi_stop(struct ssh *ssh)
+{
 	ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_TOKEN, NULL);
 	ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_ERRTOK, NULL);
 	ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_MIC, NULL);
 	ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_EXCHANGE_COMPLETE, NULL);
-	userauth_finish(ssh, authenticated, "gssapi-with-mic", NULL);
-	return 0;
 }
 
 Authmethod method_gssapi = {

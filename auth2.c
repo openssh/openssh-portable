@@ -1,4 +1,4 @@
-/* $OpenBSD: auth2.c,v 1.178 2026/12/15 11:23:22 djm Exp $ */
+/* $OpenBSD: auth2.c,v 1.179 2026/12/17 03:20:40 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  *
@@ -342,9 +342,7 @@ input_userauth_request(int type, uint32_t seq, struct ssh *ssh)
 
 #ifdef GSSAPI
 	ssh_gssapi_cleanup_global_client();
-	/* XXX move to auth2_gssapi_stop() */
-	ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_TOKEN, NULL);
-	ssh_dispatch_set(ssh, SSH2_MSG_USERAUTH_GSSAPI_EXCHANGE_COMPLETE, NULL);
+	auth2_gssapi_stop(ssh);
 #endif
 
 	auth2_authctxt_reset_info(authctxt);

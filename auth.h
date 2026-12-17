@@ -1,4 +1,4 @@
-/* $OpenBSD: auth.h,v 1.113 2026/12/15 11:23:22 djm Exp $ */
+/* $OpenBSD: auth.h,v 1.114 2026/12/17 03:20:40 djm Exp $ */
 
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
@@ -163,6 +163,9 @@ void	 auth2_update_session_info(Authctxt *, const char *, const char *);
 int	auth_krb5_password(Authctxt *authctxt, const char *password);
 void	krb5_cleanup_proc(Authctxt *authctxt);
 #endif /* KRB5 */
+#ifdef GSSAPI
+void	auth2_gssapi_stop(struct ssh *);
+#endif
 
 #if defined(USE_SHADOW) && defined(HAS_SHADOW_EXPIRE)
 #include <shadow.h>
