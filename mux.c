@@ -1,4 +1,4 @@
-/* $OpenBSD: mux.c,v 1.125 2026/12/14 10:36:33 djm Exp $ */
+/* $OpenBSD: mux.c,v 1.126 2026/12/17 06:26:41 djm Exp $ */
 /*
  * Copyright (c) 2002-2008 Damien Miller <djm@openbsd.org>
  *
@@ -1072,6 +1072,13 @@ mux_master_process_stdio_fwd(struct ssh *ssh, u_int rid,
 		close(new_fd[1]);
 		free(chost);
 		return 0;
+	}
+
+	if (hostkey_untrusted) {
+		debug2_f("stdio fwd refused because host key is untrusted");
+		reply_error(reply, MUX_S_PERMISSION_DENIED, rid,
+		    "Permission denied");
+		goto cleanup;
 	}
 
 	if (options.control_master == SSHCTL_MASTER_ASK ||
