@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-rsa.c,v 1.86 2026/10/30 03:22:47 djm Exp $ */
+/* $OpenBSD: ssh-rsa.c,v 1.87 2026/12/17 05:54:47 djm Exp $ */
 /*
  * Copyright (c) 2000, 2003 Markus Friedl <markus@openbsd.org>
  *
@@ -192,6 +192,16 @@ ssh_rsa_copy_public(const struct sshkey *from, struct sshkey *to)
 }
 
 static int
+ssh_rsa_check_modulus_exponent(const BIGNUM *n, const BIGNUM *e)
+{
+	/* Same limit on the public exponent as libcrypto's public key ops */
+	if (BN_num_bits(n) > OPENSSL_RSA_SMALL_MODULUS_BITS &&
+	    BN_num_bits(e) > OPENSSL_RSA_MAX_PUBEXP_BITS)
+		return SSH_ERR_INVALID_FORMAT;
+	return 0;
+}
+
+static int
 ssh_rsa_deserialize_public(const char *ktype, struct sshbuf *b,
     struct sshkey *key)
 {
@@ -204,6 +214,10 @@ ssh_rsa_deserialize_public(const char *ktype, struct sshbuf *b,
 
 	if (sshbuf_get_bignum2(b, &rsa_e) != 0 ||
 	    sshbuf_get_bignum2(b, &rsa_n) != 0) {
+		ret = SSH_ERR_INVALID_FORMAT;
+		goto out;
+	}
+	if (ssh_rsa_check_modulus_exponent(rsa_n, rsa_e) != 0) {
 		ret = SSH_ERR_INVALID_FORMAT;
 		goto out;
 	}
@@ -255,7 +269,8 @@ ssh_rsa_deserialize_private(const char *ktype, struct sshbuf *b,
 		}
 		/* Note: can't reuse ssh_rsa_deserialize_public: e,n vs. n,e */
 		if ((r = sshbuf_get_bignum2(b, &rsa_n)) != 0 ||
-		    (r = sshbuf_get_bignum2(b, &rsa_e)) != 0)
+		    (r = sshbuf_get_bignum2(b, &rsa_e)) != 0 ||
+		    (r = ssh_rsa_check_modulus_exponent(rsa_n, rsa_e)) != 0)
 			goto out;
 		if (!RSA_set0_key(rsa, rsa_n, rsa_e, NULL)) {
 			r = SSH_ERR_LIBCRYPTO_ERROR;
@@ -287,12 +302,8 @@ ssh_rsa_deserialize_private(const char *ktype, struct sshbuf *b,
 		r = SSH_ERR_INVALID_FORMAT;
 		goto out;
 	}
-	/* Same limit on the public exponent as libcrypto's public key ops */
-	if (BN_num_bits(n) > OPENSSL_RSA_SMALL_MODULUS_BITS &&
-	    BN_num_bits(e) > OPENSSL_RSA_MAX_PUBEXP_BITS) {
-		r = SSH_ERR_INVALID_FORMAT;
+	if ((r = ssh_rsa_check_modulus_exponent(n, e)) != 0)
 		goto out;
-	}
 	if ((r = ssh_rsa_complete_crt_parameters(rsa_d, rsa_p, rsa_q,
 	    rsa_iqmp, &rsa_dmp1, &rsa_dmq1)) != 0)
 		goto out;
