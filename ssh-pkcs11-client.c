@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-pkcs11-client.c,v 1.29 2026/12/15 04:39:19 djm Exp $ */
+/* $OpenBSD: ssh-pkcs11-client.c,v 1.30 2026/12/17 05:25:50 djm Exp $ */
 /*
  * Copyright (c) 2010 Markus Friedl.  All rights reserved.
  * Copyright (c) 2014 Pedro Martelletto. All rights reserved.
@@ -195,8 +195,10 @@ recv_msg(int fd, struct sshbuf *m)
 		return (0); /* XXX */
 	}
 	len = PEEK_U32(buf);
-	if (len > 256 * 1024)
-		fatal("response too long: %u", len);
+	if (len == 0 || len > 256 * 1024) {
+		error("response from helper invalid length: %u", len);
+		return (0);
+	}
 	/* read len bytes into m */
 	while (len > 0) {
 		l = len;
@@ -206,12 +208,16 @@ recv_msg(int fd, struct sshbuf *m)
 			error("response from helper failed.");
 			return (0); /* XXX */
 		}
-		if ((r = sshbuf_put(m, buf, l)) != 0)
-			fatal_fr(r, "sshbuf_put");
+		if ((r = sshbuf_put(m, buf, l)) != 0) {
+			error_fr(r, "sshbuf_put");
+			return (0);
+		}
 		len -= l;
 	}
-	if ((r = sshbuf_get_u8(m, &c)) != 0)
-		fatal_fr(r, "parse type");
+	if ((r = sshbuf_get_u8(m, &c)) != 0) {
+		error_fr(r, "parse type");
+		return (0);
+	}
 	return c;
 }
 
@@ -250,8 +256,10 @@ pkcs11_sign(struct sshkey *key,
 	if (lenp != NULL)
 		*lenp = 0;
 
-	if ((helper = helper_by_key(key)) == NULL || helper->fd == -1)
-		fatal_f("no helper for %s key", sshkey_type(key));
+	if ((helper = helper_by_key(key)) == NULL || helper->fd == -1) {
+		error_f("no helper for %s key", sshkey_type(key));
+		return SSH_ERR_AGENT_FAILURE;
+	}
 
 	if ((msg = sshbuf_new()) == NULL)
 		return SSH_ERR_ALLOC_FAIL;
@@ -265,14 +273,22 @@ pkcs11_sign(struct sshkey *key,
 	sshbuf_reset(msg);
 
 	if ((status = recv_msg(helper->fd, msg)) != SSH2_AGENT_SIGN_RESPONSE) {
-		/* XXX translate status to something useful */
-		debug_fr(r, "recv_msg");
+		debug_f("recv_msg returned %d", status);
+		if (status != SSH2_AGENT_FAILURE) {
+			error_f("unexpected response %d from helper; terminating",
+			    status);
+			helper_terminate(helper);
+		}
 		ret = SSH_ERR_AGENT_FAILURE;
 		goto fail;
 	}
 
-	if ((r = sshbuf_get_string(msg, &signature, &signature_len)) != 0)
-		fatal_fr(r, "parse");
+	if ((r = sshbuf_get_string(msg, &signature, &signature_len)) != 0) {
+		error_fr(r, "parse signature; terminating helper");
+		helper_terminate(helper);
+		ret = SSH_ERR_AGENT_FAILURE;
+		goto fail;
+	}
 
 	/* success */
 	if (sigp != NULL) {
@@ -301,8 +317,10 @@ pkcs11_make_cert(const struct sshkey *priv,
 	struct sshkey *ret;
 	int r;
 
-	if ((helper = helper_by_key(priv)) == NULL || helper->fd == -1)
-		fatal_f("no helper for %s key", sshkey_type(priv));
+	if ((helper = helper_by_key(priv)) == NULL || helper->fd == -1) {
+		error_f("no helper for %s key", sshkey_type(priv));
+		return SSH_ERR_AGENT_FAILURE;
+	}
 
 	debug3_f("private key type %s cert type %s on provider %s",
 	    sshkey_type(priv), sshkey_type(certpub), helper->path);
@@ -396,10 +414,10 @@ int
 pkcs11_add_provider(char *name, char *pin, struct sshkey ***keysp,
     char ***labelsp)
 {
-	struct sshkey *k;
-	int r, type;
-	char *label;
-	u_int ret = -1, nkeys, i;
+	struct sshkey *k = NULL, **keys = NULL;
+	int r, type, ret = -1;
+	char *label = NULL, **labels = NULL;
+	u_int nkeys = 0, i;
 	struct sshbuf *msg;
 	struct helper *helper;
 
@@ -428,24 +446,44 @@ pkcs11_add_provider(char *name, char *pin, struct sshkey ***keysp,
 	type = recv_msg(helper->fd, msg);
 	debug3_f("response %d", type);
 	if (type == SSH2_AGENT_IDENTITIES_ANSWER) {
-		if ((r = sshbuf_get_u32(msg, &nkeys)) != 0)
-			fatal_fr(r, "parse nkeys");
+		if ((r = sshbuf_get_u32(msg, &nkeys)) != 0) {
+			error_fr(r, "parse nkeys");
+			goto fail;
+		}
+		if (nkeys > sshbuf_len(msg)) {
+			error_f("invalid nkeys %u", nkeys);
+			goto fail;
+		}
 		debug3_f("helper return %u keys", nkeys);
-		*keysp = xcalloc(nkeys, sizeof(struct sshkey *));
+		keys = xcalloc(nkeys, sizeof(struct sshkey *));
 		if (labelsp)
-			*labelsp = xcalloc(nkeys, sizeof(char *));
+			labels = xcalloc(nkeys, sizeof(char *));
 		for (i = 0; i < nkeys; i++) {
-			/* XXX clean up properly instead of fatal() */
+			k = NULL;
+			label = NULL;
 			if ((r = sshkey_froms(msg, &k)) != 0 ||
-			    (r = sshbuf_get_cstring(msg, &label, NULL)) != 0)
-				fatal_fr(r, "parse key");
-			k->flags |= SSHKEY_FLAG_EXT;
-			helper_add_key(helper, k);
-			(*keysp)[i] = k;
-			if (labelsp)
-				(*labelsp)[i] = label;
-			else
-				free(label);
+			    (r = sshbuf_get_cstring(msg, &label, NULL)) != 0) {
+				error_fr(r, "parse key");
+				goto fail;
+			}
+			keys[i] = k;
+			k = NULL;
+			if (labels != NULL) {
+				labels[i] = label;
+				label = NULL;
+			}
+			free(label);
+			label = NULL;
+		}
+		for (i = 0; i < nkeys; i++) {
+			keys[i]->flags |= SSHKEY_FLAG_EXT;
+			helper_add_key(helper, keys[i]);
+		}
+		*keysp = keys;
+		keys = NULL;
+		if (labelsp) {
+			*labelsp = labels;
+			labels = NULL;
 		}
 		/* success */
 		ret = 0;
@@ -453,6 +491,15 @@ pkcs11_add_provider(char *name, char *pin, struct sshkey ***keysp,
 		if ((r = sshbuf_get_u32(msg, &nkeys)) != 0)
 			error_fr(r, "failed to parse failure response");
 	}
+ fail:
+	sshkey_free(k);
+	free(label);
+	for (i = 0; keys != NULL && i < nkeys; i++)
+		sshkey_free(keys[i]);
+	free(keys);
+	for (i = 0; labels != NULL && i < nkeys; i++)
+		free(labels[i]);
+	free(labels);
 	if (ret != 0) {
 		debug_f("no keys; terminate helper");
 		helper_terminate(helper);
@@ -486,8 +533,10 @@ pkcs11_key_free(struct sshkey *key)
 
 	debug3_f("free %s key", sshkey_type(key));
 
-	if ((helper = helper_by_key(key)) == NULL || helper->fd == -1)
-		fatal_f("no helper for %s key", sshkey_type(key));
+	if ((helper = helper_by_key(key)) == NULL || helper->fd == -1) {
+		debug3_f("no helper for %s key", sshkey_type(key));
+		return;
+	}
 	if ((keyblob = sshbuf_new()) == NULL)
 		fatal_f("sshbuf_new failed");
 	if ((r = sshkey_putb(key, keyblob)) != 0)
