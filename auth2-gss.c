@@ -1,4 +1,4 @@
-/* $OpenBSD: auth2-gss.c,v 1.45 2026/12/17 03:28:46 djm Exp $ */
+/* $OpenBSD: auth2-gss.c,v 1.46 2026/12/17 03:52:41 djm Exp $ */
 
 /*
  * Copyright (c) 2001-2003 Simon Wilkinson. All rights reserved.
@@ -150,6 +150,7 @@ input_gssapi_token(int type, uint32_t plen, struct ssh *ssh)
 	u_char *p;
 	size_t len;
 	int r;
+	double tstart = monotime_double();
 
 	if (authctxt == NULL)
 		fatal("No authentication or GSSAPI context");
@@ -167,6 +168,7 @@ input_gssapi_token(int type, uint32_t plen, struct ssh *ssh)
 	free(p);
 
 	if (GSS_ERROR(maj_status)) {
+		auth_failure_delay(authctxt, tstart);
 		if (send_tok.length != 0) {
 			if ((r = sshpkt_start(ssh,
 			    SSH2_MSG_USERAUTH_GSSAPI_ERRTOK)) != 0 ||
@@ -217,6 +219,7 @@ input_gssapi_errtok(int type, uint32_t plen, struct ssh *ssh)
 {
 	Authctxt *authctxt = ssh->authctxt;
 	int r;
+	double tstart = monotime_double();
 
 	if (authctxt == NULL)
 		fatal("No authentication or GSSAPI context");
@@ -230,6 +233,7 @@ input_gssapi_errtok(int type, uint32_t plen, struct ssh *ssh)
 	    authctxt->valid ? "" : "invalid user ",
 	    authctxt->user,
 	    ssh_remote_ipaddr(ssh), ssh_remote_port(ssh));
+	auth_failure_delay(authctxt, tstart);
 	authctxt->postponed = 0;
 	auth2_gssapi_stop(ssh);
 	userauth_finish(ssh, 0, "gssapi-with-mic", NULL);
