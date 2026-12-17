@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-pkcs11-client.c,v 1.30 2026/12/17 05:25:50 djm Exp $ */
+/* $OpenBSD: ssh-pkcs11-client.c,v 1.31 2026/12/17 22:42:55 djm Exp $ */
 /*
  * Copyright (c) 2010 Markus Friedl.  All rights reserved.
  * Copyright (c) 2014 Pedro Martelletto. All rights reserved.
@@ -46,17 +46,18 @@
 
 /*
  * Maintain a list of ssh-pkcs11-helper subprocesses. These may be looked up
- * by provider path or their unique keyblobs.
+ * by provider path or monotonic helper ID stamped on each key's provider_id.
  */
 struct helper {
+	uint64_t id;
 	char *path;
 	pid_t pid;
 	int fd;
-	size_t nkeyblobs;
-	struct sshbuf **keyblobs; /* XXX use a tree or something faster */
+	size_t nkeys;
 };
 static struct helper **helpers;
 static size_t nhelpers;
+static uint64_t next_helper_id = 1;
 
 static struct helper *
 helper_by_provider(const char *path)
@@ -76,45 +77,28 @@ helper_by_provider(const char *path)
 static struct helper *
 helper_by_key(const struct sshkey *key)
 {
-	size_t i, j;
-	struct sshbuf *keyblob = NULL;
-	int r;
+	size_t i;
 
-	if ((keyblob = sshbuf_new()) == NULL)
-		fatal_f("sshbuf_new failed");
-	if ((r = sshkey_putb(key, keyblob)) != 0)
-		fatal_fr(r, "serialise key");
-
+	if (key == NULL || key->provider_id == 0)
+		return NULL;
 	for (i = 0; i < nhelpers; i++) {
-		if (helpers[i] == NULL)
-			continue;
-		for (j = 0; j < helpers[i]->nkeyblobs; j++) {
-			if (sshbuf_equals(keyblob,
-			    helpers[i]->keyblobs[j]) == 0) {
-				sshbuf_free(keyblob);
-				return helpers[i];
-			}
-		}
+		if (helpers[i] != NULL && helpers[i]->id == key->provider_id)
+			return helpers[i];
 	}
-	sshbuf_free(keyblob);
 	return NULL;
-
 }
 
 static void
 helper_add_key(struct helper *helper, struct sshkey *key)
 {
-	int r;
-
-	helper->keyblobs = xrecallocarray(helper->keyblobs, helper->nkeyblobs,
-	    helper->nkeyblobs + 1, sizeof(*helper->keyblobs));
-	if ((helper->keyblobs[helper->nkeyblobs] = sshbuf_new()) == NULL)
-		fatal_f("sshbuf_new failed");
-	if ((r = sshkey_putb(key, helper->keyblobs[helper->nkeyblobs])) != 0)
-		fatal_fr(r, "shkey_putb failed");
-	helper->nkeyblobs++;
-	debug3_f("added %s key for provider %s, now has %zu keys",
-	    sshkey_type(key), helper->path, helper->nkeyblobs);
+	if (key->provider_id != 0)
+		fatal_f("key already associated with provider");
+	key->flags |= SSHKEY_FLAG_EXT;
+	key->provider_id = helper->id;
+	helper->nkeys++;
+	debug3_f("added %s key for provider %s (id %llu), now has %zu keys",
+	    sshkey_type(key), helper->path, (unsigned long long)helper->id,
+	    helper->nkeys);
 }
 
 static void
@@ -129,7 +113,7 @@ helper_terminate(struct helper *helper)
 		fatal_f("inconsistent helper");
 
 	debug3_f("terminating helper for %s; remaining %zu keys",
-	    helper->path, helper->nkeyblobs);
+	    helper->path, helper->nkeys);
 
 	close(helper->fd);
 	while (waitpid(helper->pid, NULL, 0) == -1) {
@@ -156,8 +140,6 @@ helper_terminate(struct helper *helper)
 		    nhelpers - 1, sizeof(*helpers));
 		nhelpers--;
 	}
-	for (i = 0; i < helper->nkeyblobs; i++)
-		sshbuf_free(helper->keyblobs[i]);
 	free(helper->path);
 	free(helper);
 }
@@ -230,11 +212,9 @@ pkcs11_init(int interactive)
 void
 pkcs11_terminate(void)
 {
-	size_t i;
-
 	debug3_f("terminating %zu helpers", nhelpers);
-	for (i = 0; i < nhelpers; i++)
-		helper_terminate(helpers[i]);
+	while (nhelpers > 0)
+		helper_terminate(helpers[0]);
 }
 
 int
@@ -336,7 +316,6 @@ pkcs11_make_cert(const struct sshkey *priv,
 	if ((r = sshkey_from_private(priv, &ret)) != 0)
 		fatal_fr(r, "copy key");
 
-	ret->flags |= SSHKEY_FLAG_EXT;
 	if ((r = sshkey_to_certified(ret)) != 0 ||
 	    (r = sshkey_cert_copy(certpub, ret)) != 0)
 		fatal_fr(r, "graft certificate");
@@ -344,7 +323,7 @@ pkcs11_make_cert(const struct sshkey *priv,
 	helper_add_key(helper, ret);
 
 	debug3_f("provider %s: %zu remaining keys",
-	    helper->path, helper->nkeyblobs);
+	    helper->path, helper->nkeys);
 
 	/* success */
 	*certprivp = ret;
@@ -402,6 +381,9 @@ pkcs11_start_helper(const char *path)
 	helper->fd = pair[0];
 	helper->path = xstrdup(path);
 	helper->pid = pid;
+	if (next_helper_id == 0)
+		fatal_f("helper id wrap");
+	helper->id = next_helper_id++;
 	debug3_f("helper %zu for \"%s\" on fd %d pid %ld", nhelpers,
 	    helper->path, helper->fd, (long)helper->pid);
 	helpers = xrecallocarray(helpers, nhelpers,
@@ -475,10 +457,8 @@ pkcs11_add_provider(char *name, char *pin, struct sshkey ***keysp,
 			free(label);
 			label = NULL;
 		}
-		for (i = 0; i < nkeys; i++) {
-			keys[i]->flags |= SSHKEY_FLAG_EXT;
+		for (i = 0; i < nkeys; i++)
 			helper_add_key(helper, keys[i]);
-		}
 		*keysp = keys;
 		keys = NULL;
 		if (labelsp) {
@@ -527,9 +507,6 @@ void
 pkcs11_key_free(struct sshkey *key)
 {
 	struct helper *helper;
-	struct sshbuf *keyblob = NULL;
-	size_t i;
-	int r, found = 0;
 
 	debug3_f("free %s key", sshkey_type(key));
 
@@ -537,31 +514,9 @@ pkcs11_key_free(struct sshkey *key)
 		debug3_f("no helper for %s key", sshkey_type(key));
 		return;
 	}
-	if ((keyblob = sshbuf_new()) == NULL)
-		fatal_f("sshbuf_new failed");
-	if ((r = sshkey_putb(key, keyblob)) != 0)
-		fatal_fr(r, "serialise key");
-
-	/*
-	 * Remove one record of the key and repack. A key may legitimately be
-	 * recorded more than once, e.g. when pkcs11_make_cert() is called
-	 * repeatedly for the same certificate, so remove the first match only
-	 * and leave any others for the remaining sshkey instances.
-	 */
-	for (i = 0; i < helper->nkeyblobs; i++) {
-		if (!found && sshbuf_equals(keyblob, helper->keyblobs[i]) == 0) {
-			sshbuf_free(helper->keyblobs[i]);
-			found = 1;
-		} else if (found)
-			helper->keyblobs[i - 1] = helper->keyblobs[i];
-	}
-	sshbuf_free(keyblob);
-	if (found) {
-		helper->keyblobs = xrecallocarray(helper->keyblobs,
-		    helper->nkeyblobs, helper->nkeyblobs - 1,
-		    sizeof(*helper->keyblobs));
-		helper->nkeyblobs--;
-	}
-	if (helper->nkeyblobs == 0)
+	key->provider_id = 0;
+	if (helper->nkeys == 0)
+		fatal_f("inconsistent key count for provider %s", helper->path);
+	if (--helper->nkeys == 0)
 		helper_terminate(helper);
 }

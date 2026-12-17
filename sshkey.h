@@ -1,4 +1,4 @@
-/* $OpenBSD: sshkey.h,v 1.79 2026/12/15 11:23:22 djm Exp $ */
+/* $OpenBSD: sshkey.h,v 1.80 2026/12/17 22:42:55 djm Exp $ */
 
 /*
  * Copyright (c) 2000, 2001 Markus Friedl.  All rights reserved.
@@ -143,6 +143,8 @@ struct sshkey {
 	size_t	shielded_len;
 	u_char	*shield_prekey;
 	size_t	shield_prekey_len;
+	/* External (PKCS#11) key tracking */
+	uint64_t provider_id;
 };
 
 #define	ED25519_SK_SZ	crypto_sign_ed25519_SECRETKEYBYTES
