@@ -1,4 +1,4 @@
-/* 	$OpenBSD: test_sshbuf_getput_basic.c,v 1.7 2026/03/06 06:57:33 dtucker Exp $ */
+/* 	$OpenBSD: test_sshbuf_getput_basic.c,v 1.8 2026/12/17 22:22:37 markus Exp $ */
 /*
  * Regress test for sshbuf.h buffer API
  *
@@ -423,6 +423,23 @@ sshbuf_getput_basic_tests(void)
 	ASSERT_SIZE_T_EQ(sshbuf_len(p2), 12);
 	ASSERT_MEM_EQ(sshbuf_ptr(p2), "blahblahblah", 12);
 	sshbuf_free(p2);
+	TEST_DONE();
+
+	TEST_START("sshbuf_putb self");
+	p1 = sshbuf_new();
+	ASSERT_PTR_NE(p1, NULL);
+	ASSERT_INT_EQ(sshbuf_put(p1, "blahblahblah", 12), 0);
+	ASSERT_INT_EQ(sshbuf_putb(p1, p1), SSH_ERR_INVALID_ARGUMENT);
+	ASSERT_SIZE_T_EQ(sshbuf_len(p1), 12);
+	ASSERT_MEM_EQ(sshbuf_ptr(p1), "blahblahblah", 12);
+	/* a buffer with a child is read-only, as is the child */
+	p2 = sshbuf_fromb(p1);
+	ASSERT_PTR_NE(p2, NULL);
+	ASSERT_INT_EQ(sshbuf_putb(p1, p2), SSH_ERR_BUFFER_READ_ONLY);
+	ASSERT_INT_EQ(sshbuf_putb(p2, p1), SSH_ERR_BUFFER_READ_ONLY);
+	ASSERT_SIZE_T_EQ(sshbuf_len(p1), 12);
+	sshbuf_free(p2);
+	sshbuf_free(p1);
 	TEST_DONE();
 
 	TEST_START("sshbuf_put_bignum2_bytes empty buf");
