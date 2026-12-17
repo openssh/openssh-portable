@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-agent.c,v 1.345 2026/12/12 10:57:44 djm Exp $ */
+/* $OpenBSD: ssh-agent.c,v 1.346 2026/12/17 23:54:41 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1504,6 +1504,8 @@ process_add_identity(SocketEntry *e)
 		/* key state might have been updated */
 		sshkey_free(id->key);
 		free(id->comment);
+		free(id->provider);
+		id->provider = NULL;
 		free(id->sk_provider);
 		free_dest_constraints(id->dest_constraints,
 		    id->ndest_constraints);
@@ -1616,33 +1618,41 @@ no_identities(SocketEntry *e)
 }
 
 #ifdef ENABLE_PKCS11
-/* Add an identity to idlist; takes ownership of 'key' and 'comment' */
+/* Add or update an identity in idlist; takes ownership of 'key' and 'comment' */
 static int
-add_p11_identity(struct sshkey *key, char *comment, const char *provider,
-    time_t death, u_int confirm, struct dest_constraint *dest_constraints,
-    size_t ndest_constraints)
+add_p11_identity(SocketEntry *e, struct sshkey *key, char *comment,
+    const char *provider, time_t death, u_int confirm,
+    struct dest_constraint *dest_constraints, size_t ndest_constraints)
 {
 	Identity *id;
 
-	if (lookup_identity(key) != NULL) {
-		sshkey_free(key);
-		free(comment);
-		return -1;
+	if ((id = lookup_identity(key)) != NULL) {
+		/* identity not visible, do not update */
+		if (identity_permitted(id, e, NULL, NULL, NULL) != 0)
+			goto fail; /* error already logged */
 	}
 	if (check_dest_constraint_space(dest_constraints, ndest_constraints,
-	    NULL) != 0) {
+	    id) != 0) {
 		error_f("too many destination constraint hostkeys loaded");
-		sshkey_free(key);
-		free(comment);
-		return -1;
+		goto fail;
 	}
-	if (idtab->nentries >= AGENT_MAX_IDENTITIES) {
-		error_f("too many identities");
-		sshkey_free(key);
-		free(comment);
-		return -1;
+	if (id == NULL) {
+		if (idtab->nentries >= AGENT_MAX_IDENTITIES) {
+			error_f("too many identities");
+			goto fail;
+		}
+		id = xcalloc(1, sizeof(Identity));
+		TAILQ_INSERT_TAIL(&idtab->idlist, id, next);
+		idtab->nentries++;
+	} else {
+		sshkey_free(id->key);
+		free(id->comment);
+		free(id->provider);
+		free(id->sk_provider);
+		id->sk_provider = NULL;
+		free_dest_constraints(id->dest_constraints,
+		    id->ndest_constraints);
 	}
-	id = xcalloc(1, sizeof(Identity));
 	id->key = key;
 	id->comment = comment;
 	id->provider = xstrdup(provider);
@@ -1651,9 +1661,11 @@ add_p11_identity(struct sshkey *key, char *comment, const char *provider,
 	id->dest_constraints = dup_dest_constraints(dest_constraints,
 	    ndest_constraints);
 	id->ndest_constraints = ndest_constraints;
-	TAILQ_INSERT_TAIL(&idtab->idlist, id, next);
-	idtab->nentries++;
 	return 0;
+ fail:
+	sshkey_free(key);
+	free(comment);
+	return -1;
 }
 
 static void
@@ -1661,7 +1673,7 @@ process_add_smartcard_key(SocketEntry *e)
 {
 	char *provider = NULL, *pin = NULL, canonical_provider[PATH_MAX];
 	char **comments = NULL;
-	int r, i, count = 0, success = 0, confirm = 0;
+	int r, i, count = 0, success = 0, failed = 0, confirm = 0;
 	u_int seconds = 0;
 	time_t death = 0;
 	struct sshkey **keys = NULL, *k;
@@ -1715,20 +1727,23 @@ process_add_smartcard_key(SocketEntry *e)
 				continue;
 			if (pkcs11_make_cert(keys[i], certs[j], &k) != 0)
 				continue;
-			if (add_p11_identity(k, xstrdup(comments[i]),
+			if (add_p11_identity(e, k, xstrdup(comments[i]),
 			    canonical_provider, death, confirm,
 			    dest_constraints, ndest_constraints) == 0)
 				success = 1;
+			else
+				failed = 1;
 		}
-		if (!cert_only && lookup_identity(keys[i]) == NULL) {
-			if (add_p11_identity(keys[i], comments[i],
+		if (!cert_only) {
+			if (add_p11_identity(e, keys[i], comments[i],
 			    canonical_provider, death, confirm,
 			    dest_constraints, ndest_constraints) == 0)
 				success = 1;
+			else
+				failed = 1;
 			keys[i] = NULL;		/* transferred */
 			comments[i] = NULL;	/* transferred */
 		}
-		/* XXX update constraints for existing keys */
 		sshkey_free(keys[i]);
 		free(comments[i]);
 	}
@@ -1741,7 +1756,7 @@ send:
 	for (j = 0; j < ncerts; j++)
 		sshkey_free(certs[j]);
 	free(certs);
-	send_status(e, success);
+	send_status(e, success && !failed);
 }
 
 static void
