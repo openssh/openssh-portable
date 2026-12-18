@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.518 2026/12/12 10:20:42 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.519 2026/12/18 06:23:00 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -28,6 +28,7 @@
 #include <stdint.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <libgen.h>
 #include <netdb.h>
 #include <paths.h>
 #include <pwd.h>
@@ -1306,7 +1307,7 @@ static void
 do_known_hosts(struct passwd *pw, const char *name, int find_host,
     int delete_host, int hash_hosts)
 {
-	char *cp, tmp[PATH_MAX], old[PATH_MAX];
+	char *cp, *dir, *file = identity_file, tmp[PATH_MAX], old[PATH_MAX];
 	int r, fd = -1, infd, oerrno, inplace;
 	struct known_hosts_ctx ctx;
 	u_int foreach_options;
@@ -1329,11 +1330,29 @@ do_known_hosts(struct passwd *pw, const char *name, int find_host,
 	inplace = !find_host && (hash_hosts || delete_host);
 
 	/*
+	 * Rewriting in place involves the file itself, a temporary copy and
+	 * a backup, all of which must live side by side. Walk the directory
+	 * part of the path a single time by changing into it, and from then
+	 * on name everything relative to that directory, so that no later
+	 * step can be steered elsewhere by someone altering the path while
+	 * we work.
+	 */
+	if (inplace) {
+		dir = xstrdup(identity_file);
+		file = xstrdup(identity_file);
+		if ((cp = dirname(dir)) == NULL || chdir(cp) == -1 ||
+		    (file = basename(file)) == NULL)
+			fatal("Cannot enter directory of %s: %s",
+			    identity_file, strerror(errno));
+		free(dir);
+	}
+
+	/*
 	 * Open the file once and take both its mode and its contents from
 	 * that descriptor, so the permissions applied to the copy are those
 	 * of the file actually read.
 	 */
-	if ((infd = open(identity_file, O_RDONLY)) == -1)
+	if ((infd = open(file, O_RDONLY)) == -1)
 		fatal("Cannot open %s: %s", identity_file, strerror(errno));
 	if (fstat(infd, &sb) != 0)
 		fatal("Cannot stat %s: %s", identity_file, strerror(errno));
@@ -1350,9 +1369,9 @@ do_known_hosts(struct passwd *pw, const char *name, int find_host,
 	ctx.delete_host = delete_host;
 
 	if (inplace) {
-		if (strlcpy(tmp, identity_file, sizeof(tmp)) >= sizeof(tmp) ||
+		if (strlcpy(tmp, file, sizeof(tmp)) >= sizeof(tmp) ||
 		    strlcat(tmp, ".XXXXXXXXXX", sizeof(tmp)) >= sizeof(tmp) ||
-		    strlcpy(old, identity_file, sizeof(old)) >= sizeof(old) ||
+		    strlcpy(old, file, sizeof(old)) >= sizeof(old) ||
 		    strlcat(old, ".old", sizeof(old)) >= sizeof(old))
 			fatal("known_hosts path too long");
 		umask(077);
@@ -1408,11 +1427,11 @@ do_known_hosts(struct passwd *pw, const char *name, int find_host,
 		/* Backup existing file */
 		if (unlink(old) == -1 && errno != ENOENT)
 			fatal("unlink %.100s: %s", old, strerror(errno));
-		if (link(identity_file, old) == -1)
+		if (link(file, old) == -1)
 			fatal("link %.100s to %.100s: %s", identity_file, old,
 			    strerror(errno));
 		/* Move new one into place */
-		if (rename(tmp, identity_file) == -1) {
+		if (rename(tmp, file) == -1) {
 			error("rename\"%s\" to \"%s\": %s", tmp, identity_file,
 			    strerror(errno));
 			unlink(tmp);
@@ -1421,9 +1440,11 @@ do_known_hosts(struct passwd *pw, const char *name, int find_host,
 		}
 
 		printf("%s updated.\n", identity_file);
-		printf("Original contents retained as %s\n", old);
+		printf("Original contents retained as %s.old\n",
+		    identity_file);
 		if (ctx.has_unhashed) {
-			logit("WARNING: %s contains unhashed entries", old);
+			logit("WARNING: %s.old contains unhashed entries",
+			    identity_file);
 			logit("Delete this file to ensure privacy "
 			    "of hostnames");
 		}
