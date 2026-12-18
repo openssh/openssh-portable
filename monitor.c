@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.283 2026/12/18 07:13:04 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.284 2026/12/18 07:26:05 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -643,7 +643,6 @@ mm_answer_state(struct ssh *ssh, int sock, struct sshbuf *unused)
 	debug_f("config len %zu", sshbuf_len(cfg));
 
 	if ((m = sshbuf_new()) == NULL ||
-	    (config = sshbuf_new()) == NULL ||
 	    (opts = sshbuf_new()) == NULL ||
 	    (confdata = sshbuf_new()) == NULL)
 		fatal_f("sshbuf_new failed");
@@ -901,10 +900,8 @@ void
 mm_encode_server_options(struct sshbuf *m)
 {
 	int r;
-	struct sshbuf *config;
+	struct sshbuf *config = NULL;
 
-	if ((config = sshbuf_new()) == NULL)
-		fatal_f("sshbuf_new failed");
 	if ((r = serialise_server_options(&options, &config)) != 0)
 		fatal_fr(r, "serialise_server_options");
 	if ((r = sshbuf_put_stringb(m, config)) != 0)
