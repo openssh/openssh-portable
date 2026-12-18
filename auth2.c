@@ -1,4 +1,4 @@
-/* $OpenBSD: auth2.c,v 1.179 2026/12/17 03:20:40 djm Exp $ */
+/* $OpenBSD: auth2.c,v 1.180 2026/12/18 07:12:29 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  *
@@ -110,6 +110,8 @@ auth2_read_banner(void)
 	size_t len, n;
 	int fd;
 
+	if (options.banner == NULL)
+		return (NULL);
 	if ((fd = open(options.banner, O_RDONLY)) == -1)
 		return (NULL);
 	if (fstat(fd, &st) == -1) {
