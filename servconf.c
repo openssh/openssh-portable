@@ -1,4 +1,4 @@
-/* $OpenBSD: servconf.c,v 1.467 2026/12/15 21:32:22 deraadt Exp $ */
+/* $OpenBSD: servconf.c,v 1.468 2026/12/18 02:48:31 djm Exp $ */
 /*
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
  *                    All rights reserved
@@ -946,7 +946,7 @@ match_cfg_line(const char *full_line, int *acp, char ***avp,
 			}
 			if (ci->host == NULL)
 				match_test_missing_fatal("Host", "host");
-			if (match_hostname(ci->host, arg) != 1)
+			if (match_remote_hostname(ci->host, arg) != 1)
 				result = 0;
 			else
 				debug("connection from %.100s matched 'Host "

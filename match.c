@@ -1,4 +1,4 @@
-/* $OpenBSD: match.c,v 1.46 2026/05/31 04:19:16 djm Exp $ */
+/* $OpenBSD: match.c,v 1.47 2026/12/18 02:48:31 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -47,6 +47,7 @@
 #include <stdio.h>
 
 #include "xmalloc.h"
+#include "addr.h"
 #include "match.h"
 #include "misc.h"
 
@@ -242,6 +243,49 @@ match_hostname(const char *host, const char *pattern)
 }
 
 /*
+ * As match_hostname(), but for the name of a remote peer, which is either
+ * its numeric address or a name obtained from the DNS. The latter is chosen
+ * by whoever controls the reverse mapping of the peer's address, so it is
+ * never compared against subpatterns that can only have been intended to
+ * match addresses (e.g. "192.0.2.1", "192.0.2.*", "192.0.2.0/24" or
+ * "2001:db8::*"); these are matched against the address by addr_match_list().
+ * Otherwise a peer named "192.0.2.1.example.org" would match "192.0.2.*".
+ */
+int
+match_remote_hostname(const char *host, const char *pattern)
+{
+	size_t len = strlen(pattern) + 1;
+	char *cp, *p, *tmp, *orig, *hostpat;
+	int r;
+
+	/* A numeric peer name (e.g. UseDNS=no) is matched as an address. */
+	if (addr_pton(host, NULL) == 0)
+		return match_hostname(host, pattern);
+
+	hostpat = xcalloc(1, len);
+	tmp = orig = xstrdup(pattern);
+	while ((cp = strsep(&tmp, ",")) != NULL) {
+		p = *cp == '!' ? cp + 1 : cp;
+		/*
+		 * Skip CIDR/IPv6 entries and IPv4 address patterns (digits,
+		 * dots and wildcards containing at least one digit and dot).
+		 */
+		if (strpbrk(p, ":/") != NULL ||
+		    (strchr(p, '.') != NULL &&
+		    strpbrk(p, "0123456789") != NULL &&
+		    strspn(p, "0123456789.*?") == strlen(p)))
+			continue;
+		if (*hostpat != '\0')
+			strlcat(hostpat, ",", len);
+		strlcat(hostpat, cp, len);
+	}
+	r = match_hostname(host, hostpat);
+	free(orig);
+	free(hostpat);
+	return r;
+}
+
+/*
  * returns 0 if we get a negative match for the hostname or the ip
  * or if we get no match at all.  returns -1 on error, or 1 on
  * successful match.
@@ -258,7 +302,7 @@ match_host_and_ip(const char *host, const char *ipaddr,
 		return 0; /* negative ip address match, or testing pattern */
 
 	/* negative hostname match */
-	if ((mhost = match_hostname(host, patterns)) == -1)
+	if ((mhost = match_remote_hostname(host, patterns)) == -1)
 		return 0;
 	/* no match at all */
 	if (mhost == 0 && mip == 0)
