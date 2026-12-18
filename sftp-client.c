@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-client.c,v 1.196 2026/12/17 04:14:27 djm Exp $ */
+/* $OpenBSD: sftp-client.c,v 1.197 2026/12/18 09:39:27 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -2356,6 +2356,29 @@ setstat_dir(struct sftp_conn *conn, const char *path, Attrib *a)
 	return sftp_setstat(conn, path, a);
 }
 
+/*
+ * Work out the final mode for a remote directory that we just created.
+ * The server's umask applied to the MKDIR, but will not apply to the
+ * SETSTAT that takes the temporary u+wx away again after the transfer,
+ * so restrict the requested mode to the bits the server actually granted.
+ */
+static u_int
+umask_dir_mode(struct sftp_conn *conn, const char *path, u_int mode)
+{
+	Attrib a;
+
+	/* With u+wx requested anyway, the mkdir mode stands; no SETSTAT */
+	if ((mode & (S_IWUSR|S_IXUSR)) == (S_IWUSR|S_IXUSR))
+		return mode;
+	if (sftp_lstat(conn, path, 1, &a) != 0 ||
+	    (a.flags & SSH2_FILEXFER_ATTR_PERMISSIONS) == 0 ||
+	    !S_ISDIR(a.perm)) {
+		debug_f("unable to determine mode of \"%s\"", path);
+		return mode & S_IRWXU;
+	}
+	return mode & a.perm;
+}
+
 static int
 upload_dir_internal(struct sftp_conn *conn, const char *src, const char *dst,
     int depth, int preserve_flag, int print_flag, int resume, int fsync_flag,
@@ -2402,9 +2425,11 @@ upload_dir_internal(struct sftp_conn *conn, const char *src, const char *dst,
 	 */
 	saved_perm = a.perm;
 	a.perm |= (S_IWUSR|S_IXUSR);
-	if (sftp_mkdir(conn, dst, &a, 0) == 0)
+	if (sftp_mkdir(conn, dst, &a, 0) == 0) {
 		created = 1;
-	else {
+		if (!preserve_flag)
+			saved_perm = umask_dir_mode(conn, dst, saved_perm);
+	} else {
 		if (sftp_stat(conn, dst, 0, &dirattrib) != 0)
 			return -1;
 		if (!S_ISDIR(dirattrib.perm)) {
@@ -2872,9 +2897,11 @@ crossload_dir_internal(struct sftp_conn *from, struct sftp_conn *to,
 	 * the path already existed and is a directory.  Ensure we can
 	 * write to the directory we create for the duration of the transfer.
 	 */
-	if (sftp_mkdir(to, to_path, &curdir, 0) == 0)
+	if (sftp_mkdir(to, to_path, &curdir, 0) == 0) {
 		created = 1;
-	else {
+		if (!preserve_flag)
+			mode = umask_dir_mode(to, to_path, mode);
+	} else {
 		if (sftp_stat(to, to_path, 0, &newdir) != 0)
 			return -1;
 		if (!S_ISDIR(newdir.perm)) {
