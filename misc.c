@@ -1,4 +1,4 @@
-/* $OpenBSD: misc.c,v 1.227 2026/11/29 05:36:10 djm Exp $ */
+/* $OpenBSD: misc.c,v 1.228 2026/12/18 07:21:58 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2005-2020 Damien Miller.  All rights reserved.
@@ -3019,7 +3019,7 @@ subprocess(const char *tag, const char *command,
 			_exit(1);
 		}
 		/* stdin is pointed to /dev/null at this point */
-		if ((flags & SSH_SUBPROCESS_STDOUT_DISCARD) != 0 &&
+		if ((flags & SSH_SUBPROCESS_STDERR_DISCARD) != 0 &&
 		    dup2(STDIN_FILENO, STDERR_FILENO) == -1) {
 			error("%s: dup2: %s", tag, strerror(errno));
 			_exit(1);
