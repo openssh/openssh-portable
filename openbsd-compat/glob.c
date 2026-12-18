@@ -1,4 +1,4 @@
-/*	$OpenBSD: glob.c,v 1.52 2026/11/25 15:20:50 millert Exp $ */
+/*	$OpenBSD: glob.c,v 1.53 2026/12/18 23:12:44 djm Exp $ */
 /*
  * Copyright (c) 1989, 1993
  *	The Regents of the University of California.  All rights reserved.
@@ -455,7 +455,8 @@ g_charclass(const Char **patternp, Char **bufnextp)
 	if (cc->name == NULL)
 		return -1;	/* invalid character class */
 	*bufnext++ = M_CLASS;
-	*bufnext++ = (Char)(cc - &cclasses[0]);
+	/* Emit index + 1 so class 0 (alnum) is not mistaken for EOS. */
+	*bufnext++ = (Char)(cc - &cclasses[0] + 1);
 	*bufnextp = bufnext;
 	*patternp += len + 3;
 
@@ -942,10 +943,11 @@ loop:
 			while (((c = *pat++) & M_MASK) != M_END) {
 				if ((c & M_MASK) == M_CLASS) {
 					Char idx = *pat & M_MASK;
-					if (idx < NCCLASSES &&
-					    cclasses[idx].isctype(k))
+					if (idx > 0 && idx <= NCCLASSES &&
+					    cclasses[idx - 1].isctype(k))
 						ok = 1;
 					++pat;
+					continue;
 				}
 				if ((*pat & M_MASK) == M_RNG) {
 					if (c <= k && k <= pat[1])
