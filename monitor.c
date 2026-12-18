@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.282 2026/12/18 03:19:42 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.283 2026/12/18 07:13:04 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -1004,7 +1004,9 @@ mm_answer_pwnamallow(struct ssh *ssh, int sock, struct sshbuf *m)
 
 	/* Allow service/style information on the auth context */
 	monitor_permit(mon_dispatch, MONITOR_REQ_AUTHSERV, 1);
-	monitor_permit(mon_dispatch, MONITOR_REQ_AUTH2_READ_BANNER, 1);
+	/* The banner may only be asked for when a Banner file is configured */
+	if (options.banner != NULL)
+		monitor_permit(mon_dispatch, MONITOR_REQ_AUTH2_READ_BANNER, 1);
 
 #ifdef USE_PAM
 	if (options.use_pam) {
