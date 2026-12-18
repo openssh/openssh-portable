@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-glob.c,v 1.34 2026/12/12 10:44:19 djm Exp $ */
+/* $OpenBSD: sftp-glob.c,v 1.35 2026/12/18 02:52:14 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -39,14 +39,26 @@ struct SFTP_OPENDIR {
 	int offset;
 };
 
+/*
+ * The names that a remote glob matches are supplied by the server, so
+ * limit the memory that glob(3) may use to record them.
+ */
+#define SFTP_GLOB_LIMIT_MALLOC	(256 * 1024 * 1024)
+
 static struct {
 	struct sftp_conn *conn;
+	int keepstat;		/* GLOB_KEEPSTAT requested */
+	size_t nalloc;		/* memory used by the matches so far */
+	int toobig;		/* SFTP_GLOB_LIMIT_MALLOC was exceeded */
 } cur;
 
 static void *
 fudge_opendir(const char *path)
 {
 	struct SFTP_OPENDIR *r;
+
+	if (cur.toobig)
+		return(NULL);
 
 	r = xcalloc(1, sizeof(*r));
 
@@ -81,7 +93,7 @@ fudge_readdir(struct SFTP_OPENDIR *od)
 	    strcmp(od->dir[od->offset]->filename, "..") == 0))
 		od->offset++;
 
-	if (od->dir[od->offset] == NULL)
+	if (cur.toobig || od->dir[od->offset] == NULL)
 		return(NULL);
 
 	memset(buf, 0, sizeof(buf));
@@ -122,8 +134,21 @@ fudge_lstat(const char *path, struct stat *st)
 {
 	Attrib a;
 
-	if (sftp_lstat(cur.conn, path, 1, &a) != 0)
+	if (cur.toobig || sftp_lstat(cur.conn, path, 1, &a) != 0)
 		return -1;
+
+	/*
+	 * glob(3) calls this for each candidate and records the ones that
+	 * exist as matches. Once they exceed the limit, fail this and all
+	 * subsequent lookups so that glob(3) finishes without adding more.
+	 */
+	cur.nalloc += strlen(path) + 1 + sizeof(char *);
+	if (cur.keepstat)
+		cur.nalloc += sizeof(*st);
+	if (cur.nalloc > SFTP_GLOB_LIMIT_MALLOC) {
+		cur.toobig = 1;
+		return -1;
+	}
 
 	attrib_to_stat(&a, st);
 
@@ -160,8 +185,12 @@ sftp_glob(struct sftp_conn *conn, const char *pattern, int flags,
 
 	memset(&cur, 0, sizeof(cur));
 	cur.conn = conn;
+	cur.keepstat = (flags & GLOB_KEEPSTAT) != 0;
 
-	if ((r = glob(pattern, flags | GLOB_ALTDIRFUNC, errfunc, pglob)) != 0)
+	r = glob(pattern, flags | GLOB_ALTDIRFUNC, errfunc, pglob);
+	if (cur.toobig)
+		return GLOB_NOSPACE;
+	if (r != 0)
 		return r;
 	/*
 	 * When both GLOB_NOCHECK and GLOB_MARK are active, a single gl_pathv
