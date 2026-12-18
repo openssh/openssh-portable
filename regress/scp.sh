@@ -1,4 +1,4 @@
-#	$OpenBSD: scp.sh,v 1.22 2026/12/15 05:35:51 djm Exp $
+#	$OpenBSD: scp.sh,v 1.23 2026/12/18 10:25:11 djm Exp $
 #	Placed in the Public Domain.
 
 tid="scp"
@@ -193,6 +193,16 @@ for mode in scp sftp ; do
 		[ -e ${DIR2}/extrafile ] && fail "allows unauth object creation"
 		rm -f ${DIR2}/extrafile
 	done
+	if test $mode = scp ; then
+		verbose "$tag: disallow overlong error record injection"
+		SCPTESTMODE=badserver_longerr
+		export SCPTESTMODE
+		scpclean
+		$SCP -r $scpopts somehost:${DATA} ${DIR2} >/dev/null 2>/dev/null
+		[ -e ${DIR2}/extrafile ] && fail "allows injection via overlong error record"
+		rm -f ${DIR2}/extrafile
+	fi
+	unset SCPTESTMODE
 
 	verbose "$tag: detect non-directory target"
 	scpclean
