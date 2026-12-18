@@ -1,4 +1,4 @@
-/* $OpenBSD: auth-krb5.c,v 1.28 2026/11/25 20:07:42 djm Exp $ */
+/* $OpenBSD: auth-krb5.c,v 1.29 2026/12/18 12:40:35 djm Exp $ */
 /*
  *    Kerberos v5 authentication and ticket-passing routines.
  *
@@ -71,16 +71,15 @@ krb5_init(void *context)
 int
 auth_krb5_password(Authctxt *authctxt, const char *password)
 {
-#ifndef HEIMDAL
 	krb5_creds creds;
 	krb5_principal server;
 	krb5_verify_init_creds_opt vopt;
-#endif
 	krb5_error_code problem;
-	krb5_ccache ccache = NULL;
-	int len;
+	int len, have_creds = 0;
 	char *client, *platform_client;
 	const char *errmsg;
+
+	memset(&creds, 0, sizeof(creds));
 
 	/* get platform-specific kerberos client principal name (if it exists) */
 	platform_client = platform_krb5_get_principal_name(authctxt->pw->pw_name);
@@ -97,53 +96,11 @@ auth_krb5_password(Authctxt *authctxt, const char *password)
 	if (problem)
 		goto out;
 
-#ifdef HEIMDAL
-# ifdef HAVE_KRB5_CC_NEW_UNIQUE
-	problem = krb5_cc_new_unique(authctxt->krb5_ctx,
-	    krb5_mcc_ops.prefix, NULL, &ccache);
-# else
-	problem = krb5_cc_gen_new(authctxt->krb5_ctx, &krb5_mcc_ops, &ccache);
-# endif
-	if (problem)
-		goto out;
-
-	problem = krb5_cc_initialize(authctxt->krb5_ctx, ccache,
-		authctxt->krb5_user);
-	if (problem)
-		goto out;
-
-	restore_uid();
-
-	problem = krb5_verify_user(authctxt->krb5_ctx, authctxt->krb5_user,
-	    ccache, password, 1, NULL);
-
-	temporarily_use_uid(authctxt->pw);
-
-	if (problem)
-		goto out;
-
-# ifdef HAVE_KRB5_CC_NEW_UNIQUE
-	problem = krb5_cc_new_unique(authctxt->krb5_ctx,
-	    krb5_fcc_ops.prefix, NULL, &authctxt->krb5_fwd_ccache);
-# else
-	problem = krb5_cc_gen_new(authctxt->krb5_ctx, &krb5_fcc_ops,
-	    &authctxt->krb5_fwd_ccache);
-# endif
-	if (problem)
-		goto out;
-
-	problem = krb5_cc_copy_cache(authctxt->krb5_ctx, ccache,
-	    authctxt->krb5_fwd_ccache);
-	krb5_cc_destroy(authctxt->krb5_ctx, ccache);
-	ccache = NULL;
-	if (problem)
-		goto out;
-
-#else
 	problem = krb5_get_init_creds_password(authctxt->krb5_ctx, &creds,
 	    authctxt->krb5_user, (char *)password, NULL, NULL, 0, NULL, NULL);
 	if (problem)
 		goto out;
+	have_creds = 1;
 
 	problem = krb5_sname_to_principal(authctxt->krb5_ctx, NULL, NULL,
 	    KRB5_NT_SRV_HST, &server);
@@ -177,8 +134,18 @@ auth_krb5_password(Authctxt *authctxt, const char *password)
 		goto out;
 	}
 
+#ifdef HEIMDAL
+# ifdef HAVE_KRB5_CC_NEW_UNIQUE
+	problem = krb5_cc_new_unique(authctxt->krb5_ctx,
+	    krb5_fcc_ops.prefix, NULL, &authctxt->krb5_fwd_ccache);
+# else
+	problem = krb5_cc_gen_new(authctxt->krb5_ctx, &krb5_fcc_ops,
+	    &authctxt->krb5_fwd_ccache);
+# endif
+#else
 	problem = ssh_krb5_cc_gen(authctxt->krb5_ctx,
 	    &authctxt->krb5_fwd_ccache);
+#endif
 	if (problem)
 		goto out;
 
@@ -191,7 +158,6 @@ auth_krb5_password(Authctxt *authctxt, const char *password)
 	    authctxt->krb5_fwd_ccache, &creds);
 	if (problem)
 		goto out;
-#endif
 
 	authctxt->krb5_ticket_file = (char *)krb5_cc_get_name(authctxt->krb5_ctx, authctxt->krb5_fwd_ccache);
 
@@ -209,10 +175,10 @@ auth_krb5_password(Authctxt *authctxt, const char *password)
 	restore_uid();
 	
 	free(platform_client);
+	if (have_creds)
+		krb5_free_cred_contents(authctxt->krb5_ctx, &creds);
 
 	if (problem) {
-		if (ccache)
-			krb5_cc_destroy(authctxt->krb5_ctx, ccache);
 
 		if (authctxt->krb5_ctx != NULL && problem!=-1) {
 			errmsg = krb5_get_error_message(authctxt->krb5_ctx,
