@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-server.c,v 1.161 2026/12/01 10:55:17 djm Exp $ */
+/* $OpenBSD: sftp-server.c,v 1.162 2026/12/18 11:09:38 djm Exp $ */
 /*
  * Copyright (c) 2000-2004 Markus Friedl.  All rights reserved.
  *
@@ -82,6 +82,48 @@ static int allow_procfs;
 
 /* Requests that are allowed/denied */
 static char *request_allowlist, *request_denylist;
+
+/* Ratelimiting of potentially noisy log messages */
+static struct log_ratelimit_ctx sftp_log_ratelimit;
+static int sftp_log_ratelimit_init_done;
+
+static void
+sftp_noisylog(const char *file, const char *func, int line,
+    int showfunc, LogLevel level, const char *suffix, const char *fmt, ...)
+    __attribute__((format(printf, 7, 8)));
+
+static void
+sftp_noisylog(const char *file, const char *func, int line,
+    int showfunc, LogLevel level, const char *suffix, const char *fmt, ...)
+{
+	va_list args;
+	u_int ndropped = 0;
+	LogLevel olevel = level;
+
+	if (level < SYSLOG_LEVEL_DEBUG1) {
+		if (!sftp_log_ratelimit_init_done) {
+			sftp_log_ratelimit_init_done = 1;
+			log_ratelimit_init(&sftp_log_ratelimit, 8, 60, 30, 2*60);
+		}
+		if (log_ratelimit(&sftp_log_ratelimit, time(NULL),
+		    NULL, &ndropped))
+			level = SYSLOG_LEVEL_DEBUG1;
+		if (ndropped != 0) {
+			do_log2(olevel, "sftp-server logging rate-limited: "
+			    "additional %u messages not logged", ndropped);
+		}
+	}
+	va_start(args, fmt);
+	sshlogv(file, func, line, showfunc, level, suffix, fmt, args);
+	va_end(args);
+}
+
+#define noisylog(level, ...) \
+	sftp_noisylog(__FILE__, __func__, __LINE__, 0, (level), \
+	    NULL, __VA_ARGS__)
+#define noisylog_f(level, ...) \
+	sftp_noisylog(__FILE__, __func__, __LINE__, 1, (level), \
+	    NULL, __VA_ARGS__)
 
 /* portable attributes, etc. */
 typedef struct Stat Stat;
@@ -861,8 +903,8 @@ process_read(uint32_t id)
 	}
 	if (lseek(fd, off, SEEK_SET) == -1) {
 		status = errno_to_portable(errno);
-		error_f("seek \"%.100s\": %s", handle_to_name(handle),
-		    strerror(errno));
+		noisylog_f(SYSLOG_LEVEL_ERROR, "seek \"%.100s\": %s",
+		    handle_to_name(handle), strerror(errno));
 		goto out;
 	}
 	if (len == 0) {
@@ -870,8 +912,8 @@ process_read(uint32_t id)
 		ret = 0;
 	} else if ((ret = read(fd, buf, len)) == -1) {
 		status = errno_to_portable(errno);
-		error_f("read \"%.100s\": %s", handle_to_name(handle),
-		    strerror(errno));
+		noisylog_f(SYSLOG_LEVEL_ERROR, "read \"%.100s\": %s",
+		    handle_to_name(handle), strerror(errno));
 		goto out;
 	} else if (ret == 0) {
 		status = SSH2_FX_EOF;
@@ -909,14 +951,15 @@ process_write(uint32_t id)
 		if (!(handle_to_flags(handle) & O_APPEND) &&
 		    lseek(fd, off, SEEK_SET) == -1) {
 			status = errno_to_portable(errno);
-			error_f("seek \"%.100s\": %s", handle_to_name(handle),
-			    strerror(errno));
+			noisylog_f(SYSLOG_LEVEL_ERROR, "seek \"%.100s\": %s",
+			    handle_to_name(handle), strerror(errno));
 		} else {
 /* XXX ATOMICIO ? */
 			ret = write(fd, data, len);
 			if (ret == -1) {
 				status = errno_to_portable(errno);
-				error_f("write \"%.100s\": %s",
+				noisylog_f(SYSLOG_LEVEL_ERROR,
+				    "write \"%.100s\": %s",
 				    handle_to_name(handle), strerror(errno));
 			} else if ((size_t)ret == len) {
 				status = SSH2_FX_OK;
@@ -1616,7 +1659,7 @@ process_extended_expand(uint32_t id)
 			free(npath);
 		} else {
 			/* ~user expansions */
-			if (tilde_expand(path, pw->pw_uid, &npath) != 0) {
+			if (tilde_expand(path, pw->pw_uid, 1, &npath) != 0) {
 				send_status_errmsg(id,
 				    errno_to_portable(ENOENT), "no such user");
 				goto out;
@@ -1677,18 +1720,20 @@ process_extended_copy_data(uint32_t id)
 	read_fd = handle_to_fd(read_handle);
 	write_fd = handle_to_fd(write_handle);
 	if (read_fd < 0 || write_fd < 0) {
-		error_f("bad read or write fd");
+		noisylog_f(SYSLOG_LEVEL_ERROR, "bad read or write fd");
 		status = errno_to_portable(EBADF);
 		goto out;
 	}
 	if (fstat(read_fd, &st_read) != 0) {
 		status = errno_to_portable(errno);
-		error_f("fstat read_fd failed: %s", strerror(errno));
+		noisylog_f(SYSLOG_LEVEL_ERROR, "fstat read_fd failed: %s",
+		    strerror(errno));
 		goto out;
 	}
 	if (fstat(write_fd, &st_write) != 0) {
 		status = errno_to_portable(errno);
-		error_f("fstat write_fd failed: %s", strerror(errno));
+		noisylog_f(SYSLOG_LEVEL_ERROR, "fstat write_fd failed: %s",
+		    strerror(errno));
 		goto out;
 	}
 	if (read_handle == write_handle ||
@@ -1696,8 +1741,9 @@ process_extended_copy_data(uint32_t id)
 	    (st_read.st_dev != 0 && st_read.st_ino != 0 &&
 	    st_read.st_dev == st_write.st_dev &&
 	    st_read.st_ino == st_write.st_ino)) {
-		error_f("refusing to read/write same file: "
-		    "read \"%s\" dev %lu ino %lu, write \"%s\" dev %lu ino %lu",
+		noisylog_f(SYSLOG_LEVEL_ERROR, "refusing to read/write same file: "
+		    "read \"%.100s\" dev %lu ino %lu, "
+		    "write \"%.100s\" dev %lu ino %lu",
 		    handle_to_name(read_handle),
 		    (u_long)st_read.st_dev, (u_long)st_read.st_ino,
 		    handle_to_name(write_handle),
@@ -1708,14 +1754,14 @@ process_extended_copy_data(uint32_t id)
 
 	if (lseek(read_fd, read_off, SEEK_SET) < 0) {
 		status = errno_to_portable(errno);
-		error_f("read_seek failed");
+		noisylog_f(SYSLOG_LEVEL_ERROR, "read_seek failed");
 		goto out;
 	}
 
 	if ((handle_to_flags(write_handle) & O_APPEND) == 0 &&
 	    lseek(write_fd, write_off, SEEK_SET) < 0) {
 		status = errno_to_portable(errno);
-		error_f("write_seek failed");
+		noisylog_f(SYSLOG_LEVEL_ERROR, "write_seek failed");
 		goto out;
 	}
 
@@ -1731,7 +1777,8 @@ process_extended_copy_data(uint32_t id)
 			break;
 		} else if (ret == 0) {
 			status = errno_to_portable(errno);
-			error_f("read failed: %s", strerror(errno));
+			noisylog_f(SYSLOG_LEVEL_ERROR, "read failed: %s",
+			    strerror(errno));
 			break;
 		}
 		len = ret;
@@ -1740,7 +1787,8 @@ process_extended_copy_data(uint32_t id)
 		ret = atomicio(vwrite, write_fd, buf, len);
 		if (ret != len) {
 			status = errno_to_portable(errno);
-			error("%s: write failed: %llu != %llu: %s", __func__,
+			noisylog_f(SYSLOG_LEVEL_ERROR,
+			    "write failed: %llu != %llu: %s",
 			    (unsigned long long)ret, (unsigned long long)len,
 			    strerror(errno));
 			break;
@@ -1844,7 +1892,8 @@ process_extended(uint32_t id)
 	if ((r = sshbuf_get_cstring(iqueue, &request, NULL)) != 0)
 		fatal_fr(r, "parse");
 	if ((exthand = extended_handler_byname(request)) == NULL) {
-		error("Unknown extended request \"%.100s\"", request);
+		noisylog(SYSLOG_LEVEL_ERROR,
+		    "Unknown extended request \"%.100s\"", request);
 		send_status(id, SSH2_FX_OP_UNSUPPORTED);	/* MUST */
 	} else {
 		if (!request_permitted(exthand))
@@ -1916,7 +1965,8 @@ process(void)
 			}
 		}
 		if (handlers[i].handler == NULL) {
-			error("Unknown message %u", type);
+			noisylog(SYSLOG_LEVEL_ERROR,
+			    "Unknown message %u", type);
 			send_status(id, SSH2_FX_OP_UNSUPPORTED);
 		}
 	}

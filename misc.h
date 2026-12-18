@@ -1,4 +1,4 @@
-/* $OpenBSD: misc.h,v 1.121 2026/10/30 08:07:36 djm Exp $ */
+/* $OpenBSD: misc.h,v 1.122 2026/12/18 11:09:38 djm Exp $ */
 
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
@@ -86,7 +86,7 @@ double	 convtime_double(const char *);
 int	 convtime(const char *);
 double	 convtime_double(const char *);
 const char *fmt_timeframe(time_t t);
-int	 tilde_expand(const char *, uid_t, char **);
+int	 tilde_expand(const char *, uid_t, int, char **);
 char	*tilde_expand_filename(const char *, uid_t);
 
 char	*dollar_expand(int *, const char *string, ...);

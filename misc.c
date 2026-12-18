@@ -1,4 +1,4 @@
-/* $OpenBSD: misc.c,v 1.228 2026/12/18 07:21:58 djm Exp $ */
+/* $OpenBSD: misc.c,v 1.229 2026/12/18 11:09:38 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2005-2020 Damien Miller.  All rights reserved.
@@ -1285,16 +1285,19 @@ freeargs(arglist *args)
 
 /*
  * Expands tildes in the file name.  Returns data allocated by xmalloc.
+ * Failures are logged as errors unless "quiet" is set; callers that expand
+ * names supplied by a peer should set it.
  * Warning: this calls getpw*.
  */
 int
-tilde_expand(const char *filename, uid_t uid, char **retp)
+tilde_expand(const char *filename, uid_t uid, int quiet, char **retp)
 {
 	char *ocopy = NULL, *copy, *s = NULL;
 	const char *path = NULL, *user = NULL;
 	struct passwd *pw;
 	size_t len;
 	int ret = -1, r, slash;
+	LogLevel level = quiet ? SYSLOG_LEVEL_DEBUG1 : SYSLOG_LEVEL_ERROR;
 
 	*retp = NULL;
 	if (*filename != '~') {
@@ -1325,11 +1328,11 @@ tilde_expand(const char *filename, uid_t uid, char **retp)
 	}
 	if (user != NULL) {
 		if ((pw = getpwnam(user)) == NULL) {
-			error_f("No such user %s", user);
+			do_log2_f(level, "No such user %s", user);
 			goto out;
 		}
 	} else if ((pw = getpwuid(uid)) == NULL) {
-		error_f("No such uid %ld", (long)uid);
+		do_log2_f(level, "No such uid %ld", (long)uid);
 		goto out;
 	}
 
@@ -1338,11 +1341,11 @@ tilde_expand(const char *filename, uid_t uid, char **retp)
 
 	if ((r = xasprintf(&s, "%s%s%s", pw->pw_dir,
 	    slash ? "/" : "", path != NULL ? path : "")) <= 0) {
-		error_f("xasprintf failed");
+		do_log2_f(level, "xasprintf failed");
 		goto out;
 	}
 	if (r >= PATH_MAX) {
-		error_f("Path too long");
+		do_log2_f(level, "Path too long");
 		goto out;
 	}
 	/* success */
@@ -1360,7 +1363,7 @@ tilde_expand_filename(const char *filename, uid_t uid)
 {
 	char *ret;
 
-	if (tilde_expand(filename, uid, &ret) != 0)
+	if (tilde_expand(filename, uid, 0, &ret) != 0)
 		cleanup_exit(255);
 	return ret;
 }

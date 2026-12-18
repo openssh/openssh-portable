@@ -1,4 +1,4 @@
-/* $OpenBSD: misc-agent.c,v 1.15 2026/12/18 07:20:08 djm Exp $ */
+/* $OpenBSD: misc-agent.c,v 1.16 2026/12/18 11:09:38 djm Exp $ */
 /*
  * Copyright (c) 2025 Damien Miller <djm@mindrot.org>
  *
@@ -312,7 +312,7 @@ expand_pathspec(const char *path, const char *username,
 		error_f("failed to percent-expand agent socket directory");
 		goto out;
 	}
-	if (tilde_expand(tmp, uid, &dir) != 0) {
+	if (tilde_expand(tmp, uid, 0, &dir) != 0) {
 		error_f("failed to user-expand agent socket directory");
 		goto out;
 	}
