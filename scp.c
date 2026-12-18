@@ -1,4 +1,4 @@
-/* $OpenBSD: scp.c,v 1.288 2026/12/18 10:24:48 djm Exp $ */
+/* $OpenBSD: scp.c,v 1.289 2026/12/18 10:31:46 djm Exp $ */
 /*
  * scp - secure remote copy.  This is basically patched BSD rcp which
  * uses ssh to do the data transfer (instead of using rcmd).
@@ -1910,7 +1910,7 @@ sink(int argc, char **argv, const char *src, int depth)
 		if (npatterns > 0) {
 			for (n = 0; n < npatterns; n++) {
 				if (strcmp(patterns[n], cp) == 0 ||
-				    fnmatch(patterns[n], cp, 0) == 0)
+				    fnmatch(patterns[n], cp, FNM_PERIOD) == 0)
 					break;
 			}
 			if (n >= npatterns) {
