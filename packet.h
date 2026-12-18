@@ -1,4 +1,4 @@
-/* $OpenBSD: packet.h,v 1.113 2026/11/26 03:44:28 djm Exp $ */
+/* $OpenBSD: packet.h,v 1.114 2026/12/18 10:57:31 djm Exp $ */
 
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
@@ -40,6 +40,7 @@ struct sshbuf;
 struct session_state;	/* private session data */
 
 #include "dispatch.h"	/* typedef, DISPATCH_MAX */
+#include "log.h"	/* LogLevel */
 
 struct key_entry {
 	TAILQ_ENTRY(key_entry) next;
@@ -133,6 +134,21 @@ void     ssh_packet_disconnect(struct ssh *, const char *fmt, ...)
 	__attribute__((format(printf, 2, 3)))
 	__attribute__((noreturn));
 void     ssh_packet_send_debug(struct ssh *, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
+void	 ssh_packet_noisylog(struct ssh *, const char *, const char *, int, int,
+	    LogLevel, const char *, const char *, ...)
+	    __attribute__((format(printf, 8, 9)));
+#define sshpkt_noisylog(ssh, level, ...) \
+	ssh_packet_noisylog((ssh), __FILE__, __func__, __LINE__, 0, (level), \
+	    NULL, __VA_ARGS__)
+#define sshpkt_noisylog_f(ssh, level, ...) \
+	ssh_packet_noisylog((ssh), __FILE__, __func__, __LINE__, 1, (level), \
+	    NULL, __VA_ARGS__)
+#define sshpkt_noisylog_r(ssh, r, level, ...) \
+	ssh_packet_noisylog((ssh), __FILE__, __func__, __LINE__, 0, (level), \
+	    ssh_err(r), __VA_ARGS__)
+#define sshpkt_noisylog_fr(ssh, r, level, ...) \
+	ssh_packet_noisylog((ssh), __FILE__, __func__, __LINE__, 1, (level), \
+	    ssh_err(r), __VA_ARGS__)
 
 int	 ssh_set_newkeys(struct ssh *, int mode);
 void	 ssh_packet_get_bytes(struct ssh *, uint64_t *, uint64_t *);

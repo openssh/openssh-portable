@@ -1,4 +1,4 @@
-/* $OpenBSD: kex.c,v 1.200 2026/12/12 12:02:12 djm Exp $ */
+/* $OpenBSD: kex.c,v 1.201 2026/12/18 10:57:31 djm Exp $ */
 /*
  * Copyright (c) 2000, 2001 Markus Friedl.  All rights reserved.
  *
@@ -238,7 +238,7 @@ kex_protocol_error(int type, uint32_t seq, struct ssh *ssh)
 		return sshpkt_protocol_error(ssh, "strict KEX violation: "
 		    "unexpected packet type %u (seqnr %u)", type, seq);
 	}
-	error_f("type %u seq %u", type, seq);
+	sshpkt_noisylog_f(ssh, SYSLOG_LEVEL_ERROR, "type %u seq %u", type, seq);
 	if ((r = sshpkt_record_unimplemented(ssh, type, seq)) != 0 ||
 	    (r = sshpkt_start(ssh, SSH2_MSG_UNIMPLEMENTED)) != 0 ||
 	    (r = sshpkt_put_u32(ssh, seq)) != 0 ||

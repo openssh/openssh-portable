@@ -1,4 +1,4 @@
-/* $OpenBSD: channels.h,v 1.176 2026/11/28 02:23:05 djm Exp $ */
+/* $OpenBSD: channels.h,v 1.177 2026/12/18 10:57:31 djm Exp $ */
 
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
@@ -37,6 +37,8 @@
 
 #ifndef CHANNEL_H
 #define CHANNEL_H
+
+#include "log.h"	/* LogLevel */
 
 /* Definitions for channel types. */
 #define SSH_CHANNEL_X11_LISTENER	1	/* Listening for inet X11 conn. */
@@ -368,6 +370,21 @@ void	 channel_clear_permission(struct ssh *, int, int);
 void	 channel_disable_admin(struct ssh *, int);
 void	 channel_update_permission(struct ssh *, int, int);
 int	 channel_fwd_refusal_ratelimited(struct ssh *);
+void	 ssh_channel_noisylog(struct ssh *, const char *, const char *, int, int,
+	    LogLevel, const char *, const char *, ...)
+	    __attribute__((format(printf, 8, 9)));
+#define channel_noisylog(ssh, level, ...) \
+	ssh_channel_noisylog((ssh), __FILE__, __func__, __LINE__, 0, (level), \
+	    NULL, __VA_ARGS__)
+#define channel_noisylog_f(ssh, level, ...) \
+	ssh_channel_noisylog((ssh), __FILE__, __func__, __LINE__, 1, (level), \
+	    NULL, __VA_ARGS__)
+#define channel_noisylog_r(ssh, r, level, ...) \
+	ssh_channel_noisylog((ssh), __FILE__, __func__, __LINE__, 0, (level), \
+	    ssh_err(r), __VA_ARGS__)
+#define channel_noisylog_fr(ssh, r, level, ...) \
+	ssh_channel_noisylog((ssh), __FILE__, __func__, __LINE__, 1, (level), \
+	    ssh_err(r), __VA_ARGS__)
 Channel	*channel_connect_to_port(struct ssh *, const char *, u_short,
 	    char *, char *, int *, const char **);
 Channel *channel_connect_to_path(struct ssh *, const char *, char *, char *);

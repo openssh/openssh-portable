@@ -1,4 +1,4 @@
-/* $OpenBSD: channels.c,v 1.499 2026/12/15 11:57:51 djm Exp $ */
+/* $OpenBSD: channels.c,v 1.500 2026/12/18 10:57:31 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -239,6 +239,9 @@ struct ssh_channels {
 	/* ratelimiting of forwarding refusals to avoid unlimited logspam */
 	struct log_ratelimit_ctx log_ratelimit;
 	int log_ratelimit_init_done;
+
+	/* Ratelimiting of invalid channel request log messages */
+	struct log_ratelimit_ctx chan_log_ratelimit;
 };
 
 /* helper */
@@ -268,9 +271,37 @@ channel_init_channels(struct ssh *ssh)
 	sc->IPv4or6 = AF_UNSPEC;
 	sc->bulk_classifier_tty = xstrdup(CHANNEL_BULK_TTY);
 	sc->bulk_classifier_notty = xstrdup(CHANNEL_BULK_NOTTY);
+	log_ratelimit_init(&sc->chan_log_ratelimit, 8, 60, 30, 2*60);
 	channel_handler_init(sc);
 
 	ssh->chanctxt = sc;
+}
+
+/*
+ * Rate-limited channel-layer logging for invalid or refused peer requests
+ * that leave the connection open. Drops level to DEBUG1 once the
+ * threshold is exceeded.
+ */
+void
+ssh_channel_noisylog(struct ssh *ssh, const char *file, const char *func, int line,
+    int showfunc, LogLevel level, const char *suffix, const char *fmt, ...)
+{
+	struct ssh_channels *sc = ssh != NULL ? ssh->chanctxt : NULL;
+	va_list args;
+	u_int ndropped = 0;
+
+	if (sc != NULL && level < SYSLOG_LEVEL_DEBUG1) {
+		if (log_ratelimit(&sc->chan_log_ratelimit, time(NULL),
+		    NULL, &ndropped))
+			level = SYSLOG_LEVEL_DEBUG1;
+		if (ndropped != 0) {
+			logit("invalid channel request logging rate-limited: "
+			    "additional %u messages not logged", ndropped);
+		}
+	}
+	va_start(args, fmt);
+	sshlogv(file, func, line, showfunc, level, suffix, fmt, args);
+	va_end(args);
 }
 
 Channel *
@@ -279,12 +310,13 @@ channel_by_id(struct ssh *ssh, int id)
 	Channel *c;
 
 	if (id < 0 || (u_int)id >= ssh->chanctxt->channels_alloc) {
-		logit_f("%d: bad id", id);
+		channel_noisylog_f(ssh, SYSLOG_LEVEL_INFO, "%d: bad id", id);
 		return NULL;
 	}
 	c = ssh->chanctxt->channels[id];
 	if (c == NULL) {
-		logit_f("%d: bad id: channel free", id);
+		channel_noisylog_f(ssh, SYSLOG_LEVEL_INFO,
+		    "%d: bad id: channel free", id);
 		return NULL;
 	}
 	return c;
@@ -329,7 +361,8 @@ channel_lookup(struct ssh *ssh, int id)
 	case SSH_CHANNEL_MUX_PROXY:
 		return c;
 	}
-	logit("Non-public channel %d, type %d.", id, c->type);
+	channel_noisylog(ssh, SYSLOG_LEVEL_INFO,
+	    "Non-public channel %d, type %d.", id, c->type);
 	return NULL;
 }
 
@@ -3953,7 +3986,8 @@ channel_input_extended_data(int type, uint32_t seq, struct ssh *ssh)
 	if (channel_proxy_upstream(c, type, seq, ssh))
 		return 0;
 	if (c->type != SSH_CHANNEL_OPEN) {
-		logit("channel %d: ext data for non open", c->self);
+		channel_noisylog(ssh, SYSLOG_LEVEL_INFO,
+		    "channel %d: ext data for non open", c->self);
 		return 0;
 	}
 	if (c->flags & CHAN_EOF_RCVD) {
@@ -3972,7 +4006,8 @@ channel_input_extended_data(int type, uint32_t seq, struct ssh *ssh)
 	if (c->efd == -1 ||
 	    c->extended_usage != CHAN_EXTENDED_WRITE ||
 	    tcode != SSH2_EXTENDED_DATA_STDERR) {
-		logit("channel %d: bad ext data", c->self);
+		channel_noisylog(ssh, SYSLOG_LEVEL_INFO,
+		    "channel %d: bad ext data", c->self);
 		return 0;
 	}
 	if ((r = sshpkt_get_string_direct(ssh, &data, &data_len)) != 0 ||
@@ -4139,7 +4174,8 @@ channel_input_window_adjust(int type, uint32_t seq, struct ssh *ssh)
 	int r;
 
 	if ((c = channel_lookup(ssh, id)) == NULL) {
-		logit("Received window adjust for non-open channel %d.", id);
+		channel_noisylog(ssh, SYSLOG_LEVEL_INFO,
+		    "Received window adjust for non-open channel %d.", id);
 		return 0;
 	}
 

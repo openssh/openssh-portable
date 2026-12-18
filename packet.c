@@ -1,4 +1,4 @@
-/* $OpenBSD: packet.c,v 1.358 2026/12/12 11:29:52 djm Exp $ */
+/* $OpenBSD: packet.c,v 1.359 2026/12/18 10:57:31 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -241,6 +241,9 @@ struct session_state {
 	/* Set to permanently poison this connection instance */
 	int poisoned;
 
+	/* ratelimiting of invalid packet logs to avoid logspam */
+	struct log_ratelimit_ctx log_ratelimit;
+
 	/* Number of packets of unsupported type recevied in preauth */
 	int nunimpl_packets;
 
@@ -284,6 +287,7 @@ ssh_alloc_session_state(void)
 	 * we've done the initial key exchange.
 	 */
 	state->rekeying = 1;
+	log_ratelimit_init(&state->log_ratelimit, 8, 60, 30, 2*60);
 	ssh->state = state;
 	return ssh;
  fail:
@@ -2126,6 +2130,33 @@ ssh_packet_send_debug(struct ssh *ssh, const char *fmt,...)
 	    (r = sshpkt_send(ssh)) != 0 ||
 	    (r = ssh_packet_write_wait(ssh)) != 0)
 		sshpkt_fatal(ssh, r, "send DEBUG");
+}
+
+/*
+ * Rate-limited packet-layer logging for invalid or refused peer messages
+ * that leave the connection open. Drops level to DEBUG1 once the
+ * threshold is exceeded.
+ */
+void
+ssh_packet_noisylog(struct ssh *ssh, const char *file, const char *func, int line,
+    int showfunc, LogLevel level, const char *suffix, const char *fmt, ...)
+{
+	struct session_state *state = ssh != NULL ? ssh->state : NULL;
+	va_list args;
+	u_int ndropped = 0;
+
+	if (state != NULL && level < SYSLOG_LEVEL_DEBUG1) {
+		if (log_ratelimit(&state->log_ratelimit, time(NULL),
+		    NULL, &ndropped))
+			level = SYSLOG_LEVEL_DEBUG1;
+		if (ndropped != 0) {
+			logit("invalid packet logging rate-limited: "
+			    "additional %u messages not logged", ndropped);
+		}
+	}
+	va_start(args, fmt);
+	sshlogv(file, func, line, showfunc, level, suffix, fmt, args);
+	va_end(args);
 }
 
 void

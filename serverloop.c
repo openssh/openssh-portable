@@ -1,4 +1,4 @@
-/* $OpenBSD: serverloop.c,v 1.255 2026/12/14 22:00:38 markus Exp $ */
+/* $OpenBSD: serverloop.c,v 1.256 2026/12/18 10:57:31 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -437,12 +437,13 @@ server_request_direct_tcpip(struct ssh *ssh, int *reason, const char **errmsg)
 	    (r = sshpkt_get_end(ssh)) != 0)
 		sshpkt_fatal(ssh, r, "%s: parse packet", __func__);
 	if (target_port > 0xFFFF) {
-		error_f("invalid target port");
+		channel_noisylog_f(ssh, SYSLOG_LEVEL_ERROR, "invalid target port");
 		*reason = SSH2_OPEN_ADMINISTRATIVELY_PROHIBITED;
 		goto out;
 	}
 	if (originator_port > 0xFFFF) {
-		error_f("invalid originator port");
+		channel_noisylog_f(ssh, SYSLOG_LEVEL_ERROR,
+		    "invalid originator port");
 		*reason = SSH2_OPEN_ADMINISTRATIVELY_PROHIBITED;
 		goto out;
 	}
@@ -490,7 +491,8 @@ server_request_direct_streamlocal(struct ssh *ssh)
 	    (r = sshpkt_get_end(ssh)) != 0)
 		sshpkt_fatal(ssh, r, "%s: parse packet", __func__);
 	if (originator_port > 0xFFFF) {
-		error_f("invalid originator port");
+		channel_noisylog_f(ssh, SYSLOG_LEVEL_ERROR,
+		    "invalid originator port");
 		goto out;
 	}
 
@@ -611,7 +613,7 @@ server_request_session(struct ssh *ssh)
 	c = channel_new(ssh, "session", SSH_CHANNEL_LARVAL,
 	    -1, -1, -1, /*window size*/0, CHAN_SES_PACKET_DEFAULT,
 	    0, "server-session", 1);
-	if (session_open(the_authctxt, c->self) != 1) {
+	if (session_open(ssh, the_authctxt, c->self) != 1) {
 		debug("session open failed, free channel %d", c->self);
 		channel_free(ssh, c);
 		return NULL;
@@ -701,7 +703,7 @@ server_input_hostkeys_prove(struct ssh *ssh, struct sshbuf **respp)
 		key = NULL;
 		if ((r = sshpkt_get_string_direct(ssh, &blob, &blen)) != 0 ||
 		    (r = sshkey_from_blob(blob, blen, &key)) != 0) {
-			error_fr(r, "parse key");
+			sshpkt_noisylog_fr(ssh, r, SYSLOG_LEVEL_ERROR, "parse key");
 			goto out;
 		}
 		/*
@@ -709,7 +711,8 @@ server_input_hostkeys_prove(struct ssh *ssh, struct sshbuf **respp)
 		 * before attempting to sign anything with it.
 		 */
 		if ((ndx = ssh->kex->host_key_index(key, 1, ssh)) == -1) {
-			error_f("unknown host %s key", sshkey_type(key));
+			sshpkt_noisylog_f(ssh, SYSLOG_LEVEL_ERROR,
+			    "unknown host %s key", sshkey_type(key));
 			goto out;
 		}
 		/*
