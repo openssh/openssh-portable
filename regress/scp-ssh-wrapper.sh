@@ -1,5 +1,5 @@
 #!/bin/sh
-#       $OpenBSD: scp-ssh-wrapper.sh,v 1.5 2026/12/18 10:25:11 djm Exp $
+#       $OpenBSD: scp-ssh-wrapper.sh,v 1.6 2026/12/18 10:33:35 djm Exp $
 #       Placed in the Public Domain.
 
 printname () {
@@ -71,6 +71,10 @@ badserver_longerr)
 		i=`expr $i + 1`
 	done
 	printf 'C0755 2 extrafile\nhi\000\nX\n'
+	;;
+badserver_8)
+	echo "C0755 2 .dotfile"
+	echo "X"
 	;;
 *)
 	set -- $arg

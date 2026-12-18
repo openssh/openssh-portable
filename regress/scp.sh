@@ -1,4 +1,4 @@
-#	$OpenBSD: scp.sh,v 1.23 2026/12/18 10:25:11 djm Exp $
+#	$OpenBSD: scp.sh,v 1.24 2026/12/18 10:33:35 djm Exp $
 #	Placed in the Public Domain.
 
 tid="scp"
@@ -203,6 +203,13 @@ for mode in scp sftp ; do
 		rm -f ${DIR2}/extrafile
 	fi
 	unset SCPTESTMODE
+
+	verbose "$tag: disallow bad server dotfile for wildcard"
+	SCPTESTMODE=badserver_8
+	export DIR SCPTESTMODE
+	scpclean
+	$SCP $scpopts somehost:${DIR}/\* ${DIR2} >/dev/null 2>/dev/null
+	[ -e ${DIR2}/.dotfile ] && fail "allows dotfile not matched by wildcard"
 
 	verbose "$tag: detect non-directory target"
 	scpclean
