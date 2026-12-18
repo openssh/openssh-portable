@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-add.c,v 1.197 2026/12/12 11:18:24 djm Exp $ */
+/* $OpenBSD: ssh-add.c,v 1.198 2026/12/18 07:29:21 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -48,6 +48,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pwd.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -861,6 +862,9 @@ main(int argc, char **argv)
 
 	/* Ensure that fds 0, 1 and 2 are open or directed to /dev/null */
 	sanitise_stdfd();
+
+	/* A write to an agent that has hung up must fail, not kill us */
+	ssh_signal(SIGPIPE, SIG_IGN);
 
 	__progname = ssh_get_progname(argv[0]);
 	seed_rng();
