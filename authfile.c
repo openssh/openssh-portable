@@ -1,4 +1,4 @@
-/* $OpenBSD: authfile.c,v 1.153 2026/12/05 00:42:45 djm Exp $ */
+/* $OpenBSD: authfile.c,v 1.154 2026/12/18 07:27:50 djm Exp $ */
 /*
  * Copyright (c) 2000, 2013 Markus Friedl.  All rights reserved.
  *
@@ -375,6 +375,7 @@ sshkey_in_file(struct sshkey *key, const char *filename, int strict_type,
 	FILE *f;
 	char *line = NULL, *cp;
 	size_t linesize = 0;
+	ssize_t linelen;
 	int r = 0;
 	struct sshkey *pub = NULL;
 
@@ -384,10 +385,16 @@ sshkey_in_file(struct sshkey *key, const char *filename, int strict_type,
 	if ((f = fopen(filename, "r")) == NULL)
 		return SSH_ERR_SYSTEM_ERROR;
 
-	while (getline(&line, &linesize, f) != -1) {
+	while ((linelen = getline(&line, &linesize, f)) != -1) {
 		sshkey_free(pub);
 		pub = NULL;
 		cp = line;
+
+		/* Refuse NUL bytes; they would cut the line short below */
+		if (memchr(line, '\0', (size_t)linelen) != NULL) {
+			r = SSH_ERR_INVALID_FORMAT;
+			goto out;
+		}
 
 		/* Skip leading whitespace. */
 		for (; *cp && (*cp == ' ' || *cp == '\t'); cp++)
