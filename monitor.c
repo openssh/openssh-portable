@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.280 2026/12/17 06:59:17 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.281 2026/12/18 01:28:33 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -74,6 +74,7 @@
 #include "canohost.h"
 #include "log.h"
 #include "misc.h"
+#include "uidswap.h"
 #include "servconf.h"
 #include "monitor.h"
 #ifdef GSSAPI
@@ -1860,6 +1861,18 @@ mm_answer_term(struct ssh *ssh, int sock, struct sshbuf *req)
 	if (options.use_pam)
 		sshpam_cleanup();
 #endif
+#if defined(KRB5) || defined(GSSAPI)
+	temporarily_use_uid(authctxt->pw);
+#ifdef KRB5
+	if (authctxt->krb5_ctx && options.kerberos_ticket_cleanup)
+		krb5_cleanup_proc(authctxt);
+#endif
+#ifdef GSSAPI
+	if (options.gss_cleanup_creds)
+		ssh_gssapi_cleanup_creds();
+#endif
+	restore_uid();
+#endif /* defined(KRB5) || defined(GSSAPI) */
 
 	/* Don't forward signals to the child's PID once it has been reaped */
 	ssh_signal(SIGHUP, SIG_IGN);
