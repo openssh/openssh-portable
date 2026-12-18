@@ -1,4 +1,4 @@
-/* 	$OpenBSD: tests.c,v 1.12 2026/11/29 10:05:06 djm Exp $ */
+/* 	$OpenBSD: tests.c,v 1.13 2026/12/18 02:49:02 djm Exp $ */
 /*
  * Regress test for matching functions
  *
@@ -323,6 +323,125 @@ tests(void)
 	ASSERT_INT_EQ(addr_match_cidr_list("127.0.0.1", "0x0,127.0.0.1"), -1);
 	TEST_DONE();
 
+	TEST_START("match_remote_hostname");
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5", "10.0.0.*"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5", "!10.0.0.*,*"), -1);
+	ASSERT_INT_EQ(match_remote_hostname("2001:db8::1", "2001:db8::*"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("a.example.org",
+	    "*.example.org"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("A.Example.ORG",
+	    "*.example.org"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("a.example.org",
+	    "!*.example.org,*"), -1);
+	ASSERT_INT_EQ(match_remote_hostname("a1.example.org", "a?.*"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("a.example.org", "*"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("a.example.org", "10.0.0.*"), 0);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5.example.org",
+	    "10.0.0.*"), 0);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5.example.org", "10.*"), 0);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5.example.org",
+	    "10.0.0.?*"), 0);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5.example.org",
+	    "10.0.0.0/24"), 0);
+	ASSERT_INT_EQ(match_remote_hostname("2001.db8.1.example.org",
+	    "2001:db8::*"), 0);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5.example.org",
+	    "!10.0.0.*,*"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5.example.org",
+	    "10.0.0.*,*.example.org"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5.example.org",
+	    "10.0.0.*.example.org"), 1);
+	TEST_DONE();
+
+	TEST_START("match_host_and_ip");
+	ASSERT_INT_EQ(match_host_and_ip(NULL, NULL, "127.0.0.1/44"), -1);
+	ASSERT_INT_EQ(match_host_and_ip(NULL, NULL, "10.0.0.*"), 0);
+	ASSERT_INT_EQ(match_host_and_ip("10.0.0.5", "10.0.0.5", "10.0.0.*"), 1);
+	ASSERT_INT_EQ(match_host_and_ip("10.0.0.5", "10.0.0.5",
+	    "10.0.0.0/24"), 1);
+	ASSERT_INT_EQ(match_host_and_ip("10.0.0.5", "10.0.0.5",
+	    "!10.0.0.*,*"), 0);
+	ASSERT_INT_EQ(match_host_and_ip("a.example.org", "10.0.0.5",
+	    "10.0.0.*"), 1);
+	ASSERT_INT_EQ(match_host_and_ip("a.example.org", "10.0.0.5",
+	    "*.example.org"), 1);
+	ASSERT_INT_EQ(match_host_and_ip("a.example.org", "10.0.0.5",
+	    "!*.example.org,10.0.0.*"), 0);
+	ASSERT_INT_EQ(match_host_and_ip("a.example.org", "10.0.0.5",
+	    "!10.0.0.*,*.example.org"), 0);
+	ASSERT_INT_EQ(match_host_and_ip("a.example.org", "192.0.2.1",
+	    "10.0.0.*"), 0);
+	ASSERT_INT_EQ(match_host_and_ip("10.0.0.5.example.org", "192.0.2.1",
+	    "10.0.0.*"), 0);
+	ASSERT_INT_EQ(match_host_and_ip("10.0.0.5.example.org", "192.0.2.1",
+	    "!10.0.0.*,*"), 1);
+	ASSERT_INT_EQ(match_host_and_ip("10.0.0.5.example.org", "192.0.2.1",
+	    "*.example.org"), 1);
+	TEST_DONE();
+
+	TEST_START("match_remote_hostname");
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5", "10.0.0.*"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5", "!10.0.0.*,*"), -1);
+	ASSERT_INT_EQ(match_remote_hostname("2001:db8::1", "2001:db8::*"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("a.example.org",
+	    "*.example.org"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("A.Example.ORG",
+	    "*.example.org"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("a.example.org",
+	    "!*.example.org,*"), -1);
+	ASSERT_INT_EQ(match_remote_hostname("a1.example.org", "a?.*"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("a.example.org", "*"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("a.example.org", "*.*"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("a.b", "?.?"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("1host.example.com", "1*"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("1host.example.com", "!1*,*"), -1);
+	ASSERT_INT_EQ(match_remote_hostname("10-web.example.com", "10*"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("a.example.org", "10.0.0.*"), 0);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5.example.org",
+	    "10.0.0.*"), 0);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5.example.org", "10.*"), 0);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5.example.org",
+	    "10.0.0.?*"), 0);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5.example.org",
+	    "10.0.0.0/24"), 0);
+	ASSERT_INT_EQ(match_remote_hostname("2001.db8.1.example.org",
+	    "2001:db8::*"), 0);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5.example.org",
+	    "!10.0.0.*,*"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5.example.org",
+	    "10.0.0.*,*.example.org"), 1);
+	ASSERT_INT_EQ(match_remote_hostname("10.0.0.5.example.org",
+	    "10.0.0.*.example.org"), 1);
+	TEST_DONE();
+
+	TEST_START("match_host_and_ip");
+	ASSERT_INT_EQ(match_host_and_ip(NULL, NULL, "127.0.0.1/44"), -1);
+	ASSERT_INT_EQ(match_host_and_ip(NULL, NULL, "10.0.0.*"), 0);
+	ASSERT_INT_EQ(match_host_and_ip("10.0.0.5", "10.0.0.5", "10.0.0.*"), 1);
+	ASSERT_INT_EQ(match_host_and_ip("10.0.0.5", "10.0.0.5",
+	    "10.0.0.0/24"), 1);
+	ASSERT_INT_EQ(match_host_and_ip("10.0.0.5", "10.0.0.5",
+	    "!10.0.0.*,*"), 0);
+	ASSERT_INT_EQ(match_host_and_ip("a.example.org", "10.0.0.5",
+	    "10.0.0.*"), 1);
+	ASSERT_INT_EQ(match_host_and_ip("a.example.org", "10.0.0.5",
+	    "*.example.org"), 1);
+	ASSERT_INT_EQ(match_host_and_ip("a.example.org", "10.0.0.5",
+	    "!*.example.org,10.0.0.*"), 0);
+	ASSERT_INT_EQ(match_host_and_ip("a.example.org", "10.0.0.5",
+	    "!10.0.0.*,*.example.org"), 0);
+	ASSERT_INT_EQ(match_host_and_ip("a.example.org", "192.0.2.1",
+	    "10.0.0.*"), 0);
+	ASSERT_INT_EQ(match_host_and_ip("10.0.0.5.example.org", "192.0.2.1",
+	    "10.0.0.*"), 0);
+	ASSERT_INT_EQ(match_host_and_ip("10.0.0.5.example.org", "192.0.2.1",
+	    "!10.0.0.*,*"), 1);
+	ASSERT_INT_EQ(match_host_and_ip("10.0.0.5.example.org", "192.0.2.1",
+	    "*.example.org"), 1);
+	ASSERT_INT_EQ(match_host_and_ip("1host.example.com", "192.0.2.1",
+	    "1*"), 1);
+	TEST_DONE();
+
 #define CHECK_FILTER(string,filter,expected) \
 	do { \
 		char *result = match_filter_denylist((string), (filter)); \
@@ -344,7 +463,6 @@ tests(void)
 	TEST_DONE();
 /*
  * XXX TODO
- * int      match_host_and_ip(const char *, const char *, const char *);
  * int      match_user(const char *, const char *, const char *, const char *);
  * char    *match_list(const char *, const char *, u_int *);
  */
