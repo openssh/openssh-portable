@@ -1,4 +1,4 @@
-/* $OpenBSD: scp.c,v 1.289 2026/12/18 10:31:46 djm Exp $ */
+/* $OpenBSD: scp.c,v 1.290 2026/12/18 12:01:19 djm Exp $ */
 /*
  * scp - secure remote copy.  This is basically patched BSD rcp which
  * uses ssh to do the data transfer (instead of using rcmd).
@@ -545,7 +545,7 @@ main(int argc, char **argv)
 		case 'P':
 			sshport = a2port(optarg);
 			if (sshport <= 0)
-				fatal("bad port \"%s\"\n", optarg);
+				fatal("bad port \"%s\"", optarg);
 			break;
 		case 'B':
 			addargs(&remote_remote_args, "-oBatchmode=yes");
@@ -1716,7 +1716,7 @@ sink_sftp(int argc, char *dst, const char *src, struct sftp_conn *conn)
 		else
 			abs_dst = xstrdup(dst);
 
-		debug("Fetching %s to %s\n", g.gl_pathv[i], abs_dst);
+		debug("Fetching %s to %s", g.gl_pathv[i], abs_dst);
 		if (sftp_globpath_is_dir(g.gl_pathv[i]) && iamrecursive) {
 			if (sftp_download_dir(conn, g.gl_pathv[i], abs_dst,
 			    NULL, pflag, SFTP_PROGRESS_ONLY, 0, 0, 1, 1) == -1)
@@ -2180,7 +2180,7 @@ throughlocal_sftp(struct sftp_conn *from, struct sftp_conn *to,
 		else
 			abs_dst = xstrdup(target);
 
-		debug("Fetching %s to %s\n", g.gl_pathv[i], abs_dst);
+		debug("Fetching %s to %s", g.gl_pathv[i], abs_dst);
 		if (sftp_globpath_is_dir(g.gl_pathv[i]) && iamrecursive) {
 			if (sftp_crossload_dir(from, to, g.gl_pathv[i], abs_dst,
 			    NULL, pflag, SFTP_PROGRESS_ONLY, 1) == -1)

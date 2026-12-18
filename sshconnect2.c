@@ -1,4 +1,4 @@
-/* $OpenBSD: sshconnect2.c,v 1.402 2026/12/15 12:13:18 naddy Exp $ */
+/* $OpenBSD: sshconnect2.c,v 1.403 2026/12/18 12:01:19 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2008 Damien Miller.  All rights reserved.
@@ -1030,7 +1030,7 @@ input_gssapi_error(int type, uint32_t plen, struct ssh *ssh)
 	    (r = sshpkt_get_cstring(ssh, &lang, NULL)) != 0)
 		goto out;
 	r = sshpkt_get_end(ssh);
-	debug("Server GSSAPI Error:\n%s", msg);
+	debug("Server GSSAPI Error: %s", msg);
  out:
 	free(msg);
 	free(lang);

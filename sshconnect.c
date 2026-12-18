@@ -1,4 +1,4 @@
-/* $OpenBSD: sshconnect.c,v 1.401 2026/12/14 01:33:22 djm Exp $ */
+/* $OpenBSD: sshconnect.c,v 1.402 2026/12/18 12:01:19 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1325,7 +1325,8 @@ check_host_key(char *hostname, const struct ssh_conn_info *cinfo,
 			    options.fingerprint_hash, SSH_FP_RANDOMART);
 			if (fp == NULL || ra == NULL)
 				fatal_f("sshkey_fingerprint failed");
-			logit("Host key fingerprint is: %s\n%s", fp, ra);
+			do_log2_multiline(SYSLOG_LEVEL_INFO,
+			    "Host key fingerprint is: %s\n%s", fp, ra);
 			free(ra);
 			free(fp);
 		}
@@ -1608,11 +1609,11 @@ check_host_key(char *hostname, const struct ssh_conn_info *cinfo,
 				goto fail;
 		} else if (options.strict_host_key_checking !=
 		    SSH_STRICT_HOSTKEY_OFF) {
-			logit("%s", msg);
+			do_log2_multiline(SYSLOG_LEVEL_INFO, "%s", msg);
 			error("Exiting, you have requested strict checking.");
 			goto fail;
 		} else {
-			logit("%s", msg);
+			do_log2_multiline(SYSLOG_LEVEL_INFO, "%s", msg);
 		}
 	}
 
@@ -1881,14 +1882,15 @@ show_other_keys(struct hostkeys *hostkeys, struct sshkey *key)
 		    options.fingerprint_hash, SSH_FP_RANDOMART);
 		if (fp == NULL || ra == NULL)
 			fatal_f("sshkey_fingerprint fail");
-		logit("WARNING: %s key found for host %s\n"
+		do_log2_multiline(SYSLOG_LEVEL_INFO,
+		    "WARNING: %s key found for host %s\n"
 		    "in %s:%lu\n"
 		    "%s key fingerprint %s.",
 		    sshkey_type(found->key),
 		    found->host, found->file, found->line,
 		    sshkey_type(found->key), fp);
 		if (options.visual_host_key)
-			logit("%s", ra);
+			do_log2_multiline(SYSLOG_LEVEL_INFO, "%s", ra);
 		free(ra);
 		free(fp);
 		ret = 1;
@@ -1912,7 +1914,8 @@ warn_changed_key(struct sshkey *host_key)
 	error("IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!");
 	error("Someone could be eavesdropping on you right now (man-in-the-middle attack)!");
 	error("It is also possible that a host key has just been changed.");
-	error("The fingerprint for the %s key sent by the remote host is\n%s.",
+	do_log2_multiline(SYSLOG_LEVEL_ERROR,
+	    "The fingerprint for the %s key sent by the remote host is\n%s.",
 	    sshkey_type(host_key), fp);
 	error("Please contact your system administrator.");
 

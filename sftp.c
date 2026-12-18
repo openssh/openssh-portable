@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp.c,v 1.277 2026/12/18 06:35:43 djm Exp $ */
+/* $OpenBSD: sftp.c,v 1.278 2026/12/18 12:01:19 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -2716,7 +2716,7 @@ main(int argc, char **argv)
 		case 'P':
 			port = a2port(optarg);
 			if (port <= 0)
-				fatal("Bad port \"%s\"\n", optarg);
+				fatal("Bad port \"%s\"", optarg);
 			break;
 		case 'v':
 			if (debug_level < 3) {

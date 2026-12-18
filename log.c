@@ -1,4 +1,4 @@
-/* $OpenBSD: log.c,v 1.68 2026/12/12 09:54:05 djm Exp $ */
+/* $OpenBSD: log.c,v 1.69 2026/12/18 12:01:19 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -65,8 +65,8 @@ static char **log_verbose;
 static size_t nlog_verbose;
 extern char *__progname;
 
-#define LOG_SYSLOG_VIS	(VIS_CSTYLE|VIS_NL|VIS_TAB|VIS_OCTAL)
-#define LOG_STDERR_VIS	(VIS_SAFE|VIS_OCTAL)
+/* strnvis(3) options applied to log messages */
+#define LOG_VIS	(VIS_CSTYLE|VIS_NL|VIS_TAB|VIS_OCTAL)
 
 /* textual representation of log-facilities/levels */
 
@@ -395,8 +395,7 @@ do_log(LogLevel level, int force, const char *suffix, const char *fmt,
 		snprintf(fmtbuf, sizeof(fmtbuf), "%s: %s", msgbuf, suffix);
 		strlcpy(msgbuf, fmtbuf, sizeof(msgbuf));
 	}
-	strnvis(fmtbuf, msgbuf, sizeof(fmtbuf),
-	    log_on_stderr ? LOG_STDERR_VIS : LOG_SYSLOG_VIS);
+	strnvis(fmtbuf, msgbuf, sizeof(fmtbuf), LOG_VIS);
 	if (log_handler != NULL) {
 		/* Avoid recursion */
 		tmp_handler = log_handler;
@@ -432,6 +431,44 @@ sshlog(const char *file, const char *func, int line, int showfunc,
 	va_start(args, fmt);
 	sshlogv(file, func, line, showfunc, level, suffix, fmt, args);
 	va_end(args);
+}
+
+/*
+ * Log a multi-line message one line at a time so each line is still filtered
+ * through LOG_VIS (preventing CR/control-char injection).
+ */
+void
+sshlog_multiline(const char *file, const char *func, int line, int showfunc,
+    LogLevel level, const char *suffix, const char *fmt, ...)
+{
+	va_list args;
+	char *msg = NULL, *cp, *l;
+	size_t len;
+	int saved_errno = errno;
+
+	/* short circuit processing early if we're not going to log anything */
+	if (nlog_verbose == 0 && level > log_level)
+		return;
+
+	va_start(args, fmt);
+	if (vasprintf(&msg, fmt, args) == -1) {
+		va_end(args);
+		errno = saved_errno;
+		return;
+	}
+	va_end(args);
+
+	len = strlen(msg);
+	if (len > 0 && msg[len - 1] == '\n')
+		msg[len - 1] = '\0';
+
+	cp = msg;
+	while ((l = strsep(&cp, "\n")) != NULL) {
+		sshlog(file, func, line, showfunc, level,
+		    cp == NULL ? suffix : NULL, "%s", l);
+	}
+	free(msg);
+	errno = saved_errno;
 }
 
 void

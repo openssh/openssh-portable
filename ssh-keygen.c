@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.520 2026/12/18 06:58:46 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.521 2026/12/18 12:01:19 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -3114,7 +3114,7 @@ done:
 		if ((r = sshkey_write(sign_key, stdout)) == 0)
 			fputc('\n', stdout);
 		else {
-			error_r(r, "Could not print public key.\n");
+			error_r(r, "Could not print public key.");
 			ret = -1;
 		}
 	}
