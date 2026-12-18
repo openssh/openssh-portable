@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh.c,v 1.653 2026/12/14 10:36:33 djm Exp $ */
+/* $OpenBSD: ssh.c,v 1.654 2026/12/18 12:16:24 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1808,17 +1808,23 @@ main(int ac, char **av)
 
 	if (options.forward_agent && options.forward_agent_sock_path != NULL) {
 		cp = options.forward_agent_sock_path;
+		options.forward_agent_sock_path = NULL;
 		if (cp[0] == '$') {
 			if (!valid_env_name(cp + 1)) {
 				fatal("Invalid ForwardAgent environment variable name %s", cp);
 			}
-			if ((p = getenv(cp + 1)) != NULL)
+			/* An unset or empty variable disables forwarding */
+			if ((p = getenv(cp + 1)) != NULL && *p != '\0')
 				forward_agent_sock_path = xstrdup(p);
 			else
 				options.forward_agent = 0;
 			free(cp);
-		} else {
+		} else if (*cp != '\0') {
 			forward_agent_sock_path = cp;
+		} else {
+			/* e.g. a ${VAR} that expanded to an empty string */
+			options.forward_agent = 0;
+			free(cp);
 		}
 	}
 

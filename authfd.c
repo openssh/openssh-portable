@@ -1,4 +1,4 @@
-/* $OpenBSD: authfd.c,v 1.147 2026/12/06 01:24:14 djm Exp $ */
+/* $OpenBSD: authfd.c,v 1.148 2026/12/18 12:16:24 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -90,6 +90,10 @@ ssh_get_authentication_socket_path(const char *authsocket, int *fdp)
 	int sock, oerrno;
 	struct sockaddr_un sunaddr;
 
+	if (fdp != NULL)
+		*fdp = -1;
+	if (authsocket == NULL || *authsocket == '\0')
+		return SSH_ERR_AGENT_NOT_PRESENT;
 	debug3_f("path '%s'", authsocket);
 	memset(&sunaddr, 0, sizeof(sunaddr));
 	sunaddr.sun_family = AF_UNIX;
