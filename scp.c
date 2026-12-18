@@ -1,4 +1,4 @@
-/* $OpenBSD: scp.c,v 1.287 2026/12/18 06:54:35 djm Exp $ */
+/* $OpenBSD: scp.c,v 1.288 2026/12/18 10:24:48 djm Exp $ */
 /*
  * scp - secure remote copy.  This is basically patched BSD rcp which
  * uses ssh to do the data transfer (instead of using rcmd).
@@ -1813,6 +1813,8 @@ sink(int argc, char **argv, const char *src, int depth)
 			*cp++ = ch;
 		} while (cp < &buf[sizeof(buf) - 1] && ch != '\n');
 		*cp = 0;
+		if (ch != '\n')
+			SCREWUP("line too long");
 		if (verbose_mode)
 			fmprintf(stderr, "Sink: %s", buf);
 
@@ -2228,6 +2230,8 @@ response(void)
 			*cp++ = ch;
 		} while (cp < &rbuf[sizeof(rbuf) - 1] && ch != '\n');
 
+		if (ch != '\n')
+			fatal("protocol error: response too long");
 		if (!iamremote) {
 			cp[-1] = '\0';
 			(void) snmprintf(visbuf, sizeof(visbuf),
@@ -2258,8 +2262,7 @@ run_err(const char *fmt,...)
 {
 	static FILE *fp;
 	va_list ap;
-	char *msg, *encmsg;
-	size_t len;
+	char *msg, encmsg[2040];
 
 	++errs;
 	if (fp != NULL || (remout != -1 && (fp = fdopen(remout, "w")))) {
@@ -2267,21 +2270,18 @@ run_err(const char *fmt,...)
 		xvasprintf(&msg, fmt, ap);
 		va_end(ap);
 		/*
-		 * Error messages are a single protocol record; a newline in
-		 * the message (e.g. from a filename) would let the rest of
-		 * it be parsed by the peer as further records.
+		 * Error messages must reach the peer as a single protocol
+		 * record: a single line that fits within the 2048 byte
+		 * buffers used by sink() and response().
 		 */
-		if (strchr(msg, '\n') != NULL) {
-			len = strlen(msg) * 4 + 1;
-			encmsg = xmalloc(len);
-			strnvis(encmsg, msg, len, VIS_NL);
-			free(msg);
-			msg = encmsg;
-		}
-		(void) fprintf(fp, "%c", 0x01);
-		(void) fprintf(fp, "scp: %s\n", msg);
-		(void) fflush(fp);
+		if (strchr(msg, '\n') != NULL)
+			strnvis(encmsg, msg, sizeof(encmsg), VIS_NL);
+		else
+			strlcpy(encmsg, msg, sizeof(encmsg));
 		free(msg);
+		(void) fprintf(fp, "%c", 0x01);
+		(void) fprintf(fp, "scp: %s\n", encmsg);
+		(void) fflush(fp);
 	}
 
 	if (!iamremote) {
