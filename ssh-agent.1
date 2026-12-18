@@ -1,4 +1,4 @@
-.\" $OpenBSD: ssh-agent.1,v 1.94 2026/12/15 06:12:52 djm Exp $
+.\" $OpenBSD: ssh-agent.1,v 1.95 2026/12/18 01:57:01 djm Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -34,7 +34,7 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd $Mdocdate: December 15 2026 $
+.Dd $Mdocdate: December 18 2026 $
 .Dt SSH-AGENT 1
 .Os
 .Sh NAME
@@ -151,7 +151,8 @@ The
 .Cm allow-remote-pkcs11
 option allows clients of a forwarded
 .Nm
-to load and remove PKCS#11 provider libraries.
+to add FIDO keys, to load PKCS#11 or FIDO provider libraries, and to remove
+PKCS#11 providers.
 Similarly, the
 .Cm allow-remote-fido
 option allows clients of a forwarded

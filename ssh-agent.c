@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-agent.c,v 1.347 2026/12/18 01:33:39 djm Exp $ */
+/* $OpenBSD: ssh-agent.c,v 1.348 2026/12/18 01:57:01 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1440,22 +1440,24 @@ process_add_identity(SocketEntry *e)
 	}
 	dump_dest_constraints(__func__, dest_constraints, ndest_constraints);
 
+	if (sshkey_is_sk(k)) {
+		/* useless without a provider */
+		if (sk_provider == NULL) {
+			error("Cannot add %s key without provider",
+			    sshkey_type(k));
+			goto out;
+		}
+		if (socket_is_remote(e) && !remote_add_fido) {
+			verbose("failed add of SK provider \"%.100s\": "
+			    "remote addition of authenticator-hosted keys "
+			    "is disabled", sk_provider);
+			goto out;
+		}
+	}
 	if (sk_provider != NULL) {
 		if (!sshkey_is_sk(k)) {
 			error("Cannot add provider: %s is not an "
 			    "authenticator-hosted key", sshkey_type(k));
-			goto out;
-		}
-		/*
-		 * Refuse remote addition of all SK keys, including those
-		 * using the internal provider: every field of the key is
-		 * passed to the local authenticator as-is, so a remote
-		 * client could otherwise probe it without user interaction.
-		 */
-		if (socket_is_remote(e) && !remote_add_fido) {
-			verbose("failed add of SK provider \"%.100s\": "
-			    "remote addition of providers is disabled",
-			    sk_provider);
 			goto out;
 		}
 		if (strcasecmp(sk_provider, "internal") == 0) {
