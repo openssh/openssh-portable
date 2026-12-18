@@ -1,4 +1,4 @@
-/* $OpenBSD: misc-agent.c,v 1.14 2026/12/15 06:12:52 djm Exp $ */
+/* $OpenBSD: misc-agent.c,v 1.15 2026/12/18 07:20:08 djm Exp $ */
 /*
  * Copyright (c) 2025 Damien Miller <djm@mindrot.org>
  *
@@ -433,9 +433,10 @@ socket_is_stale(const char *path)
 	set_nonblock(fd);
 	/* a socket without a listener should yield an error immediately */
 	if (connect(fd, (struct sockaddr *)&sunaddr, sizeof(sunaddr)) == -1) {
-		debug_f("connect \"%s\": %s", path, strerror(errno));
+		r = errno;
+		debug_f("connect \"%s\": %s", path, strerror(r));
 		close(fd);
-		return 1;
+		return r != EINTR && r != EAGAIN;
 	}
 	if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &r, &l) == -1) {
 		debug_f("getsockopt: %s", strerror(errno));
@@ -443,9 +444,9 @@ socket_is_stale(const char *path)
 		return 0;
 	}
 	if (r != 0) {
-		debug_f("socket error on %s: %s", path, strerror(errno));
+		debug_f("socket error on %s: %s", path, strerror(r));
 		close(fd);
-		return 1;
+		return r != EINTR && r != EAGAIN;
 	}
 	close(fd);
 	debug_f("socket %s seems still active", path);
