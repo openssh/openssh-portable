@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.281 2026/12/18 01:28:33 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.282 2026/12/18 03:19:42 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -157,8 +157,9 @@ static char *auth_submethod = NULL;
 static u_int session_id2_len = 0;
 static u_char *session_id2 = NULL;
 static pid_t monitor_child_pid;
-static int auth_attempted = 0;
-static int invalid_user = 0;
+/* Read by sshd-session's LoginGraceTime signal handler */
+static volatile sig_atomic_t auth_attempted = 0;
+static volatile sig_atomic_t invalid_user = 0;
 static int compat_set = 0;
 
 struct mon_table {
