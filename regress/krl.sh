@@ -1,4 +1,4 @@
-#	$OpenBSD: krl.sh,v 1.17 2026/12/05 23:47:47 djm Exp $
+#	$OpenBSD: krl.sh,v 1.18 2026/12/18 07:03:18 djm Exp $
 #	Placed in the Public Domain.
 
 tid="key revocation lists"
@@ -225,6 +225,16 @@ $SSHKEYGEN -s $OBJ/revoked-ca2 -I "revoked CA" $OBJ/revoked-ca.pub \
 $SSHKEYGEN -kf $OBJ/krl-serial-cacert -s $OBJ/revoked-ca-cert.pub \
 	$OBJ/revoked-serials >/dev/null 2>&1 && \
 	fatal "$SSHKEYGEN KRL succeeded unexpectedly"
+
+# These should fail; a serial number is unsigned and has to start with a
+# digit. A minus sign would otherwise revoke a different, wrapped serial.
+verbose "$tid: invalid serial numbers"
+for s in "-5" "+5" "100--200" "100-+200" "-18446744073709551615" ; do
+	echo "serial: $s" > $OBJ/revoked-serials-bad
+	$SSHKEYGEN -kf $OBJ/krl-serial-bad -s $OBJ/revoked-ca.pub \
+		$OBJ/revoked-serials-bad >/dev/null 2>&1 && \
+		fatal "$SSHKEYGEN KRL accepted invalid serial \"$s\""
+done
 
 # Check that a '#' inside a key ID is not mistaken for the start of a comment.
 verbose "$tid: key ID containing comment character"
