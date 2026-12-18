@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-agent.c,v 1.346 2026/12/17 23:54:41 djm Exp $ */
+/* $OpenBSD: ssh-agent.c,v 1.347 2026/12/18 01:33:39 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -2152,6 +2152,27 @@ handle_socket_read(u_int socknum)
 	return 0;
 }
 
+/*
+ * Process buffered requests from a client, stopping once a max size reply's
+ * worth of output is queued for it. Processing resumes from
+ * handle_conn_write() once the client has read some of its replies, so a
+ * client that does not read them cannot make us queue more than one reply
+ * beyond that.
+ */
+static int
+process_pending(u_int socknum)
+{
+	int r;
+
+	while (sshbuf_len(sockets[socknum].output) < AGENT_MAX_LEN) {
+		if ((r = process_message(socknum)) == -1)
+			return -1;
+		else if (r == 0)
+			break;
+	}
+	return 0;
+}
+
 static int
 handle_conn_read(u_int socknum)
 {
@@ -2171,13 +2192,7 @@ handle_conn_read(u_int socknum)
 	if ((r = sshbuf_put(sockets[socknum].input, buf, len)) != 0)
 		fatal_fr(r, "compose");
 	explicit_bzero(buf, sizeof(buf));
-	for (;;) {
-		if ((r = process_message(socknum)) == -1)
-			return -1;
-		else if (r == 0)
-			break;
-	}
-	return 0;
+	return process_pending(socknum);
 }
 
 static int
@@ -2201,7 +2216,8 @@ handle_conn_write(u_int socknum)
 	}
 	if ((r = sshbuf_consume(sockets[socknum].output, len)) != 0)
 		fatal_fr(r, "consume");
-	return 0;
+	/* Client is reading replies; serve requests queued while it wasn't */
+	return process_pending(socknum);
 }
 
 static void
@@ -2305,17 +2321,19 @@ prepare_poll(struct pollfd **pfdp, size_t *npfdp, struct timespec *timeoutp, u_i
 		case AUTH_CONNECTION:
 			pfd[j].fd = sockets[i].fd;
 			pfd[j].revents = 0;
+			pfd[j].events = 0;
 			/*
 			 * Only prepare to read if we can handle a full-size
-			 * input read buffer and enqueue a max size reply..
+			 * input read buffer and the client has been reading
+			 * its replies (see process_pending()).
 			 */
-			if ((r = sshbuf_check_reserve(sockets[i].input,
-			    AGENT_RBUF_LEN)) == 0 &&
-			    (r = sshbuf_check_reserve(sockets[i].output,
-			    AGENT_MAX_LEN)) == 0)
-				pfd[j].events = POLLIN;
-			else if (r != SSH_ERR_NO_BUFFER_SPACE)
-				fatal_fr(r, "reserve");
+			if (sshbuf_len(sockets[i].output) < AGENT_MAX_LEN) {
+				if ((r = sshbuf_check_reserve(sockets[i].input,
+				    AGENT_RBUF_LEN)) == 0)
+					pfd[j].events = POLLIN;
+				else if (r != SSH_ERR_NO_BUFFER_SPACE)
+					fatal_fr(r, "reserve");
+			}
 			if (sshbuf_len(sockets[i].output) > 0)
 				pfd[j].events |= POLLOUT;
 			j++;
