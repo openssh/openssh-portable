@@ -1,4 +1,4 @@
-/* $OpenBSD: auth.h,v 1.114 2026/12/17 03:20:40 djm Exp $ */
+/* $OpenBSD: auth.h,v 1.115 2026/12/18 11:37:44 djm Exp $ */
 
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
@@ -63,6 +63,7 @@ struct Authctxt {
 	int		 attempt;
 	int		 failures;
 	int		 pk_ok_failures;
+	int		 pk_ok_successes;
 	int		 auth_failure_already_counted;
 	int		 server_caused_failure;
 	int		 force_pwchange;
