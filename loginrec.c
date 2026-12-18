@@ -1525,6 +1525,7 @@ static int
 lastlog_openseek(struct logininfo *li, int *fd, int filemode)
 {
 	off_t offset;
+	uint64_t pos;
 	char lastlog_file[1024];
 	struct stat st;
 
@@ -1553,7 +1554,14 @@ lastlog_openseek(struct logininfo *li, int *fd, int filemode)
 
 	if (S_ISREG(st.st_mode)) {
 		/* find this uid's offset in the lastlog file */
-		offset = (off_t) ((u_long)li->uid * sizeof(struct lastlog));
+		pos = (uint64_t)li->uid * sizeof(struct lastlog);
+		offset = (off_t)pos;
+		if (offset < 0 || (uint64_t)offset != pos) {
+			logit_f("uid %lu is out of range for %s",
+			    (u_long)li->uid, lastlog_file);
+			close(*fd);
+			return (0);
+		}
 
 		if (lseek(*fd, offset, SEEK_SET) != offset) {
 			logit("%s: %s->lseek(): %s", __func__,
