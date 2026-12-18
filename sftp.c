@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp.c,v 1.275 2026/12/14 02:16:43 djm Exp $ */
+/* $OpenBSD: sftp.c,v 1.276 2026/12/18 05:34:23 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -2399,8 +2399,9 @@ static int
 interactive_loop(struct sftp_conn *conn, char *file1, char *file2)
 {
 	char *remote_path;
-	char *dir = NULL, *startdir = NULL;
-	char cmd[2048];
+	char *dir = NULL, *startdir = NULL, *cmd = NULL;
+	size_t cmdsize = 0;
+	ssize_t n;
 	int r, err, interactive;
 	EditLine *el = NULL;
 #ifdef USE_LIBEDIT
@@ -2460,16 +2461,15 @@ interactive_loop(struct sftp_conn *conn, char *file1, char *file2)
 		 */
 		if (file2 == NULL && (path_must_be_dir(file1) ||
 		    sftp_remote_is_dir(conn, dir))) {
+			char *cdcmd = NULL;
+
 			if (!quiet)
 				mprintf("Changing to: %s\n", dir);
-			r = snprintf(cmd, sizeof cmd, "cd \"%s\"", dir);
-			if (r < 0 || (size_t)r >= sizeof(cmd)) {
-				error("Remote path too long");
-				err = -1;
-				goto bad;
-			}
-			if (parse_dispatch_command(conn, cmd,
-			    &remote_path, startdir, 1, 0) != 0) {
+			xasprintf(&cdcmd, "cd \"%s\"", dir);
+			r = parse_dispatch_command(conn, cdcmd,
+			    &remote_path, startdir, 1, 0);
+			free(cdcmd);
+			if (r != 0) {
 				err = -1;
 				goto bad;
 			}
@@ -2507,12 +2507,25 @@ interactive_loop(struct sftp_conn *conn, char *file1, char *file2)
 				printf("sftp> ");
 				fflush(stdout);
 			}
-			if (fgets(cmd, sizeof(cmd), infile) == NULL) {
+			if ((n = getline(&cmd, &cmdsize, infile)) == -1) {
 				if (interactive)
 					printf("\n");
-				if (interrupted)
+				if (interrupted) {
+					/* EINTR leaves the stream in error */
+					clearerr(infile);
 					continue;
+				}
 				break;
+			}
+			if (n > 0 && cmd[n - 1] == '\n')
+				cmd[--n] = '\0';
+			if ((size_t)n >= MAXARGLEN) {
+				error("Input line too long");
+				if (batchmode) {
+					err = -1;
+					break;
+				}
+				continue;
 			}
 		} else {
 #ifdef USE_LIBEDIT
@@ -2527,10 +2540,12 @@ interactive_loop(struct sftp_conn *conn, char *file1, char *file2)
 				break;
 			}
 			history(hl, &hev, H_ENTER, line);
-			if (strlcpy(cmd, line, sizeof(cmd)) >= sizeof(cmd)) {
+			if (strlen(line) >= MAXARGLEN) {
 				fprintf(stderr, "Error: input line too long\n");
 				continue;
 			}
+			free(cmd);
+			cmd = xstrdup(line);
 #endif /* USE_LIBEDIT */
 		}
 
@@ -2546,6 +2561,7 @@ interactive_loop(struct sftp_conn *conn, char *file1, char *file2)
 			break;
 	}
 	ssh_signal(SIGCHLD, SIG_DFL);
+	free(cmd);
 	free(remote_path);
 	free(startdir);
 	free(conn);
