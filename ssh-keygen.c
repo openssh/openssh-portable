@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.519 2026/12/18 06:23:00 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.520 2026/12/18 06:58:46 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -2444,7 +2444,8 @@ update_krl_from_file(struct passwd *pw, const char *file, int wild_ca,
 			cp = cp + strspn(cp, " \t");
 			errno = 0;
 			serial = strtoull(cp, &ep, 0);
-			if (*cp == '\0' || (*ep != '\0' && *ep != '-'))
+			if (*cp < '0' || *cp > '9' ||
+			    (*ep != '\0' && *ep != '-'))
 				fatal("%s:%lu: invalid serial \"%s\"",
 				    path, lnum, cp);
 			if (errno == ERANGE && serial == ULLONG_MAX)
@@ -2455,7 +2456,7 @@ update_krl_from_file(struct passwd *pw, const char *file, int wild_ca,
 				cp = ep + 1;
 				errno = 0;
 				serial2 = strtoull(cp, &ep, 0);
-				if (*cp == '\0' || *ep != '\0')
+				if (*cp < '0' || *cp > '9' || *ep != '\0')
 					fatal("%s:%lu: invalid serial \"%s\"",
 					    path, lnum, cp);
 				if (errno == ERANGE && serial2 == ULLONG_MAX)
