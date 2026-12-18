@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp.c,v 1.276 2026/12/18 05:34:23 djm Exp $ */
+/* $OpenBSD: sftp.c,v 1.277 2026/12/18 06:35:43 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -2474,8 +2474,8 @@ interactive_loop(struct sftp_conn *conn, char *file1, char *file2)
 				goto bad;
 			}
 		} else {
-			err = process_get(conn, dir, file2, remote_path, 0, 0,
-			    global_aflag, 0);
+			err = process_get(conn, file1, file2, remote_path,
+			    0, 0, global_aflag, 0);
  bad:
 			free(dir);
 			free(startdir);
