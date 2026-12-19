@@ -88,6 +88,12 @@ atomicio(ssize_t (*f) (int, void *, size_t), int fd, void *_s, size_t n)
 	return atomicio6(f, fd, _s, n, NULL, NULL);
 }
 
+ssize_t
+vwrite(int fd, void *s, size_t n)
+{
+	return write(fd, s, n);
+}
+
 /*
  * ensure all of data on socket comes through. f==readv || f==writev
  */
