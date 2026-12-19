@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-mldsa-eddsa.c,v 1.9 2026/12/19 09:01:18 markus Exp $ */
+/* $OpenBSD: ssh-mldsa-eddsa.c,v 1.10 2026/12/19 15:58:34 markus Exp $ */
 /*
  * Copyright (c) 2026 Damien Miller <djm@mindrot.org>
  *
@@ -292,6 +292,7 @@ ssh_mldsa44_ed25519_deserialize_public(const char *ktype, struct sshbuf *b,
 		freezero(pk, len);
 		return SSH_ERR_INVALID_FORMAT;
 	}
+	freezero(key->mldsa_ed25519_pk, MLDSA44_ED25519_PK_SZ);
 	key->mldsa_ed25519_pk = pk;
 	return 0;
 }
