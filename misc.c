@@ -3259,10 +3259,12 @@ lib_contains_symbol(const char *path, const char *s)
 {
 #ifdef HAVE_NLIST
 	struct nlist nl[2];
+	char *name;
 	int ret = -1, r;
 
 	memset(nl, 0, sizeof(nl));
-	nl[0].n_name = xstrdup(s);
+	name = xstrdup(s);
+	nl[0].n_name = name;
 	nl[1].n_name = NULL;
 	if ((r = nlist(path, nl)) == -1) {
 		error_f("nlist failed for %s", path);
@@ -3275,7 +3277,7 @@ lib_contains_symbol(const char *path, const char *s)
 	/* success */
 	ret = 0;
  out:
-	free(nl[0].n_name);
+	free(name);
 	return ret;
 #else /* HAVE_NLIST */
 	int fd, ret = -1;
