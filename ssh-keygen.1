@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-keygen.1,v 1.261 2026/12/19 17:01:57 naddy Exp $
+.\"	$OpenBSD: ssh-keygen.1,v 1.262 2026/12/19 23:18:35 naddy Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -51,7 +51,7 @@
 .Op Fl m Ar format
 .Op Fl N Ar new_passphrase
 .Op Fl O Ar option
-.Op Fl t Cm ecdsa | ecdsa-sk | ecdsa384-sk | ed25519 | ed25519-sk | mldsa44-ed25519 | mldsa87-p384 | rsa
+.Op Fl t Ar key_type
 .Op Fl w Ar provider
 .Op Fl Z Ar cipher
 .Nm ssh-keygen
@@ -609,7 +609,7 @@ by key ID or serial number.
 See the
 .Sx KEY REVOCATION LISTS
 section for details.
-.It Fl t Cm ecdsa | ecdsa-sk | ecdsa384-sk | ed25519 | ed25519-sk | mldsa44-ed25519 | mldsa87-p384 | rsa
+.It Fl t Ar key_type
 Specifies the type of key to create.
 The possible values are
 .Dq ecdsa
