@@ -1,4 +1,4 @@
-/* $OpenBSD: kex.c,v 1.201 2026/12/18 10:57:31 djm Exp $ */
+/* $OpenBSD: kex.c,v 1.202 2026/12/19 08:53:38 markus Exp $ */
 /*
  * Copyright (c) 2000, 2001 Markus Friedl.  All rights reserved.
  *
@@ -518,8 +518,8 @@ kex_input_ext_info(int type, uint32_t seq, struct ssh *ssh)
 	struct kex *kex = ssh->kex;
 	const int max_ext_info = kex->server ? 1 : 2;
 	uint32_t i, ninfo;
-	char *name;
-	u_char *val;
+	char *name = NULL;
+	u_char *val = NULL;
 	size_t vlen;
 	int r;
 
@@ -537,26 +537,29 @@ kex_input_ext_info(int type, uint32_t seq, struct ssh *ssh)
 		return dispatch_protocol_error(type, seq, ssh);
 	}
 	for (i = 0; i < ninfo; i++) {
-		if ((r = sshpkt_get_cstring(ssh, &name, NULL)) != 0)
-			return r;
-		if ((r = sshpkt_get_string(ssh, &val, &vlen)) != 0) {
-			free(name);
-			return r;
-		}
+		if ((r = sshpkt_get_cstring(ssh, &name, NULL)) != 0 ||
+		    (r = sshpkt_get_string(ssh, &val, &vlen)) != 0)
+			goto out;
 		debug3_f("extension %s", name);
 		if (kex->server) {
 			if ((r = kex_ext_info_server_parse(ssh, name,
 			    val, vlen)) != 0)
-				return r;
+				goto out;
 		} else {
 			if ((r = kex_ext_info_client_parse(ssh, name,
 			    val, vlen)) != 0)
-				return r;
+				goto out;
 		}
 		free(name);
 		free(val);
+		name = NULL;
+		val = NULL;
 	}
-	return sshpkt_get_end(ssh);
+	r = sshpkt_get_end(ssh);
+ out:
+	free(name);
+	free(val);
+	return r;
 }
 
 static int
