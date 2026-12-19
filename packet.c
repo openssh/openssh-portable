@@ -1,4 +1,4 @@
-/* $OpenBSD: packet.c,v 1.359 2026/12/18 10:57:31 djm Exp $ */
+/* $OpenBSD: packet.c,v 1.360 2026/12/19 08:57:56 markus Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1056,6 +1056,8 @@ ssh_set_newkeys(struct ssh *ssh, int mode)
 		hard_max_blocks = &state->hard_max_blocks_in;
 		max_blocks = &state->max_blocks_in;
 	}
+	if (ssh->kex == NULL || ssh->kex->newkeys[mode] == NULL)
+		return SSH_ERR_INTERNAL_ERROR;
 	if (state->newkeys[mode] != NULL) {
 		debug_f("rekeying %s, input %llu bytes %llu blocks, "
 		    "output %llu bytes %llu blocks", dir,
@@ -1069,8 +1071,7 @@ ssh_set_newkeys(struct ssh *ssh, int mode)
 	/* note that both bytes and the seqnr are not reset */
 	ps->packets = ps->blocks = 0;
 	/* move newkeys from kex to state */
-	if ((state->newkeys[mode] = ssh->kex->newkeys[mode]) == NULL)
-		return SSH_ERR_INTERNAL_ERROR;
+	state->newkeys[mode] = ssh->kex->newkeys[mode];
 	ssh->kex->newkeys[mode] = NULL;
 	enc  = &state->newkeys[mode]->enc;
 	mac  = &state->newkeys[mode]->mac;
