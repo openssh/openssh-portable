@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-keygen.1,v 1.260 2026/12/15 08:44:32 djm Exp $
+.\"	$OpenBSD: ssh-keygen.1,v 1.261 2026/12/19 17:01:57 naddy Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -35,7 +35,7 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd $Mdocdate: December 15 2026 $
+.Dd $Mdocdate: December 19 2026 $
 .Dt SSH-KEYGEN 1
 .Os
 .Sh NAME
@@ -1398,18 +1398,16 @@ the built-in USB HID support.
 .It Pa ~/.ssh/id_mldsa44_ed25519
 .It Pa ~/.ssh/id_mldsa87_p384
 .It Pa ~/.ssh/id_rsa
-Contains the ECDSA, authenticator-hosted ECDSA, Ed25519,
-authenticator-hosted Ed25519, MLDSA44-ED25519, MLDSA87-P384,
-or RSA authentication identity of the user.
-This file should not be readable by anyone but the user.
+These files contain the authentication identities of the user.
+They should not be readable by anyone but the user.
 It is possible to
-specify a passphrase when generating the key; that passphrase will be
-used to encrypt the private part of this file using 128-bit AES.
-This file is not automatically accessed by
+specify a passphrase when generating a key; that passphrase will be
+used to encrypt the private part of the file using 128-bit AES.
+These files are not automatically accessed by
 .Nm
-but it is offered as the default file for the private key.
+but they are offered as the default file for the private key.
 .Xr ssh 1
-will read this file when a login attempt is made.
+will read these files when a login attempt is made.
 .Pp
 .It Pa ~/.ssh/id_ecdsa.pub
 .It Pa ~/.ssh/id_ecdsa384_sk.pub
@@ -1419,14 +1417,12 @@ will read this file when a login attempt is made.
 .It Pa ~/.ssh/id_mldsa44_ed25519.pub
 .It Pa ~/.ssh/id_mldsa87_p384.pub
 .It Pa ~/.ssh/id_rsa.pub
-Contains the ECDSA, authenticator-hosted ECDSA, Ed25519,
-authenticator-hosted Ed25519, MLDSA44-ED25519, MLDSA87-P384,
-or RSA public key for authentication.
-The contents of this file should be added to
+These files contain public keys for authentication.
+The contents of a file should be added to
 .Pa ~/.ssh/authorized_keys
 on all machines
 where the user wishes to log in using public key authentication.
-There is no need to keep the contents of this file secret.
+There is no need to keep the contents of these files secret.
 .Pp
 .It Pa /etc/moduli
 Contains Diffie-Hellman groups used for DH-GEX.
