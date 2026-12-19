@@ -79,7 +79,7 @@
  * Management Part 1 rev 4 section 5.6.1.
  */
 #define DEFAULT_BITS		3072
-#define DEFAULT_BITS_ECDSA	384
+#define DEFAULT_BITS_ECDSA	521
 
 #define KEY_COMMENT_MAX		(NI_MAXHOST + 1024)
 
