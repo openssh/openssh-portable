@@ -1,4 +1,4 @@
-/* $OpenBSD: kex.c,v 1.202 2026/12/19 08:53:38 markus Exp $ */
+/* $OpenBSD: kex.c,v 1.203 2026/12/19 08:55:42 markus Exp $ */
 /*
  * Copyright (c) 2000, 2001 Markus Friedl.  All rights reserved.
  *
@@ -1116,7 +1116,7 @@ derive_key(struct ssh *ssh, int id, u_int need, u_char *hash, u_int hashlen,
 	u_char *digest;
 	int r;
 
-	if ((mdsz = ssh_digest_bytes(kex->hash_alg)) == 0)
+	if ((mdsz = ssh_digest_bytes(kex->hash_alg)) == 0 || need == 0)
 		return SSH_ERR_INVALID_ARGUMENT;
 	if ((digest = calloc(1, ROUNDUP(need, mdsz))) == NULL) {
 		r = SSH_ERR_ALLOC_FAIL;
@@ -1189,6 +1189,12 @@ kex_derive_keys(struct ssh *ssh, u_char *hash, u_int hashlen,
 	} else if (sshbuf_len(kex->session_id) == 0) {
 		error_f("no session ID in rekex");
 		return SSH_ERR_INTERNAL_ERROR;
+	}
+	for (mode = 0; mode < MODE_MAX; mode++) {
+		if (kex->newkeys[mode] == NULL) {
+			error_f("no newkeys for mode %u", mode);
+			return SSH_ERR_INTERNAL_ERROR;
+		}
 	}
 	for (i = 0; i < NKEYS; i++) {
 		if ((r = derive_key(ssh, 'A'+i, kex->we_need, hash, hashlen,
