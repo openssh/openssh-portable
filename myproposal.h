@@ -28,8 +28,8 @@
 	"mlkem768x25519-sha256," \
 	"sntrup761x25519-sha512," \
 	"sntrup761x25519-sha512@openssh.com," \
-	"ecdh-sha2-nistp384," \
 	"ecdh-sha2-nistp521," \
+	"ecdh-sha2-nistp384," \
 	"curve25519-sha256," \
 	"curve25519-sha256@libssh.org," \
 	"ecdh-sha2-nistp256"
@@ -56,8 +56,8 @@
 	"rsa-sha2-256-cert-v01@openssh.com," \
 	"ssh-mldsa44-ed25519," \
 	"ssh-mldsa87-p384," \
-	"ecdsa-sha2-nistp384," \
 	"ecdsa-sha2-nistp521," \
+	"ecdsa-sha2-nistp384," \
 	"ssh-ed25519," \
 	"ecdsa-sha2-nistp256," \
 	"sk-ecdsa-sha2-nistp384@openssh.com," \
