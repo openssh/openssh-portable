@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-ecdsa-sk.c,v 1.24 2026/12/06 01:24:14 djm Exp $ */
+/* $OpenBSD: ssh-ecdsa-sk.c,v 1.25 2026/12/19 16:38:18 markus Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2010 Damien Miller.  All rights reserved.
@@ -498,7 +498,7 @@ const struct sshkey_impl sshkey_ecdsa_sk_webauthn_impl = {
 const struct sshkey_impl sshkey_ecdsa_sk_webauthn_cert_impl = {
 	/* .name = */		"webauthn-sk-ecdsa-sha2-nistp256-cert-v01@openssh.com",
 	/* .shortname = */	"ECDSA-SK-CERT",
-	/* .sigalg = */		NULL,
+	/* .sigalg = */		"webauthn-sk-ecdsa-sha2-nistp256@openssh.com",
 	/* .type = */		KEY_ECDSA_P256_SK_CERT,
 	/* .nid = */		NID_X9_62_prime256v1,
 	/* .cert = */		1,
