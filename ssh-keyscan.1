@@ -113,8 +113,17 @@ and banner, as if
 had been specified.
 .It Fl O Ar option
 Specify a key/value option.
-At present, only a single option is supported:
+The following options are supported:
 .Bl -tag -width Ds
+.It Cm json
+Print one JSON object per line for each successful connection instead of
+.Xr known_hosts 5
+lines.
+The object contains the server's identification string, the algorithm
+lists from its key exchange proposal, the algorithms that were negotiated
+and the host key that the server presented.
+The list of host key algorithms in the proposal names all host key types
+the server offers, not only the one that was retrieved.
 .It Cm hashalg Ns = Ns Ar algorithm
 Selects a hash algorithm to use when printing SSHFP records using the
 .Fl D

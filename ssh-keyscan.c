@@ -79,6 +79,8 @@ int hash_hosts = 0;		/* Hash hostname on output */
 
 int print_sshfp = 0;		/* Print SSHFP records instead of known_hosts */
 
+int print_json = 0;		/* Print JSON records instead of known_hosts */
+
 int found_one = 0;		/* Successfully found a key */
 
 int hashalg = -1;		/* Hash for SSHFP records or -1 for all */
@@ -209,13 +211,146 @@ strnnsep(char **stringp, char *delim)
 }
 
 
+/* Write a JSON string. Anything but printable ASCII is escaped. */
+static void
+json_string(FILE *f, const char *s)
+{
+	const u_char *p;
+
+	fputc('"', f);
+	for (p = (const u_char *)s; *p != '\0'; p++) {
+		if (*p == '"' || *p == '\\')
+			fprintf(f, "\\%c", *p);
+		else if (*p < 0x20 || *p >= 0x7f)
+			fprintf(f, "\\u%04x", *p);
+		else
+			fputc(*p, f);
+	}
+	fputc('"', f);
+}
+
+/* Write a comma-separated algorithm list as a JSON array of strings. */
+static void
+json_namelist(FILE *f, const char *list)
+{
+	char *cp, *olist, *name;
+	int first = 1;
+
+	fputc('[', f);
+	olist = cp = xstrdup(list);
+	while ((name = strsep(&cp, ",")) != NULL) {
+		if (*name == '\0')
+			continue;
+		if (!first)
+			fputc(',', f);
+		json_string(f, name);
+		first = 0;
+	}
+	free(olist);
+	fputc(']', f);
+}
+
+static void
+json_member(FILE *f, const char *name, const char *value, int more)
+{
+	json_string(f, name);
+	fputc(':', f);
+	if (value == NULL)
+		fputs("null", f);
+	else
+		json_string(f, value);
+	if (more)
+		fputc(',', f);
+}
+
+/*
+ * Print one JSON object per connection: the server's banner, the algorithm
+ * lists from its KEXINIT, what was negotiated with our proposal and the
+ * host key that it presented.
+ */
+static void
+json_print(con *c, struct ssh *ssh, struct sshkey *key)
+{
+	static const char * const names[PROPOSAL_MAX] = {
+		"kex", "hostkey", "enc_c2s", "enc_s2c", "mac_c2s", "mac_s2c",
+		"comp_c2s", "comp_s2c", "lang_c2s", "lang_s2c"
+	};
+	struct kex *kex = ssh->kex;
+	struct newkeys *nk_out, *nk_in;
+	char **prop = NULL, *banner, *fp = NULL, *b64 = NULL;
+	int r, first_kex_follows = 0;
+	u_int i;
+	FILE *f = stdout;
+
+	if (key == NULL || kex == NULL || kex->peer == NULL)
+		return;
+	if ((r = kex_buf2prop(kex->peer, &first_kex_follows, &prop)) != 0) {
+		error_r(r, "%s: parse KEXINIT", c->c_name);
+		return;
+	}
+	if ((fp = sshkey_fingerprint(key, SSH_DIGEST_SHA256,
+	    SSH_FP_DEFAULT)) == NULL)
+		fatal_f("sshkey_fingerprint failed");
+	if ((r = sshkey_to_base64(key, &b64)) != 0)
+		fatal_fr(r, "sshkey_to_base64");
+	banner = xstrdup(c->c_banner);
+	banner[strcspn(banner, "\r\n")] = '\0';
+	found_one = 1;
+
+	fputc('{', f);
+	json_member(f, "host",
+	    c->c_output_name ? c->c_output_name : c->c_name, 1);
+	fprintf(f, "\"port\":%d,", ssh_port);
+	json_member(f, "banner", banner, 1);
+
+	fputs("\"kexinit\":{", f);
+	for (i = 0; i < PROPOSAL_MAX; i++) {
+		json_string(f, names[i]);
+		fputc(':', f);
+		json_namelist(f, prop[i]);
+		fputc(',', f);
+	}
+	fprintf(f, "\"first_kex_follows\":%s},",
+	    first_kex_follows ? "true" : "false");
+
+	nk_out = kex->newkeys[MODE_OUT];
+	nk_in = kex->newkeys[MODE_IN];
+	fputs("\"negotiated\":{", f);
+	json_member(f, "kex", kex->name, 1);
+	json_member(f, "hostkey", kex->hostkey_alg, 1);
+	json_member(f, "enc_c2s", nk_out ? nk_out->enc.name : NULL, 1);
+	json_member(f, "enc_s2c", nk_in ? nk_in->enc.name : NULL, 1);
+	json_member(f, "mac_c2s", nk_out ? nk_out->mac.name : NULL, 1);
+	json_member(f, "mac_s2c", nk_in ? nk_in->mac.name : NULL, 1);
+	json_member(f, "comp_c2s", nk_out ? nk_out->comp.name : NULL, 1);
+	json_member(f, "comp_s2c", nk_in ? nk_in->comp.name : NULL, 0);
+	fputs("},", f);
+
+	fputs("\"hostkey\":{", f);
+	json_member(f, "type", sshkey_ssh_name(key), 1);
+	fprintf(f, "\"bits\":%u,", sshkey_size(key));
+	fprintf(f, "\"cert\":%s,", sshkey_is_cert(key) ? "true" : "false");
+	json_member(f, "fingerprint", fp, 1);
+	json_member(f, "key", b64, 0);
+	fputs("}}\n", f);
+
+	free(banner);
+	free(fp);
+	free(b64);
+	kex_prop_free(prop);
+}
+
 static int
 key_print_wrapper(struct sshkey *hostkey, struct ssh *ssh)
 {
 	con *c;
 
-	if ((c = ssh_get_app_data(ssh)) != NULL)
-		keyprint(c, hostkey);
+	if ((c = ssh_get_app_data(ssh)) != NULL) {
+		if (print_json)
+			json_print(c, ssh, hostkey);
+		else
+			keyprint(c, hostkey);
+	}
 	/* always abort key exchange */
 	return -1;
 }
@@ -614,7 +749,7 @@ congreet(int s)
 		return;
 	}
 	/* The comment names the host, which -H promises not to reveal */
-	if (!quiet && !hash_hosts) {
+	if (!quiet && !hash_hosts && !print_json) {
 		fmprintf(stdout, "%c %s:%d %s\n", print_sshfp ? ';' : '#',
 		    c->c_name, ssh_port, chop(buf));
 	}
@@ -815,6 +950,10 @@ main(int argc, char **argv)
 			break;
 		case 'O':
 			/* Maybe other misc options in the future too */
+			if (strcmp(optarg, "json") == 0) {
+				print_json = 1;
+				break;
+			}
 			if (strncmp(optarg, "hashalg=", 8) != 0)
 				fatal("Unsupported -O option");
 			if ((hashalg = ssh_digest_alg_by_name(
@@ -869,6 +1008,8 @@ main(int argc, char **argv)
 			usage();
 		}
 	}
+	if (print_json && (print_sshfp || hash_hosts))
+		fatal("-O json cannot be used with -D or -H");
 	if (optind == argc && !fopt_count)
 		usage();
 
