@@ -86,6 +86,8 @@ int passwdexpired(char *, char **);
 void aix_usrinfo(struct passwd *);
 
 #ifdef WITH_AIXAUTHENTICATE
+/* Value of the user's AIX "rlogin" attribute; 1 if unset or not checked. */
+extern int aix_rlogin;
 # define CUSTOM_SYS_AUTH_PASSWD 1
 # define CUSTOM_SYS_AUTH_ALLOWED_USER 1
 int sys_auth_allowed_user(struct passwd *, struct sshbuf *);
