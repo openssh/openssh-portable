@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.287 2026/12/20 07:56:49 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.288 2026/12/20 08:37:58 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -807,6 +807,9 @@ mm_answer_sign(struct ssh *ssh, int sock, struct sshbuf *m)
 		 */
 		if (session_id2_len == 0) /* hostkeys is never first */
 			fatal_f("bad data length: %zu", datlen);
+		if (sshkey_type_is_cert(sshkey_type_from_name(alg)))
+			fatal_f("certificate algorithm %s not permitted for "
+			    "hostkey proof", alg);
 		if ((key = get_hostkey_public_by_index(keyid, ssh)) == NULL)
 			fatal_f("no hostkey for index %d", keyid);
 		if (keyid >= nhostkey_proofs_done) {

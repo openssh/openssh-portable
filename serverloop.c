@@ -1,4 +1,4 @@
-/* $OpenBSD: serverloop.c,v 1.257 2026/12/20 00:51:50 djm Exp $ */
+/* $OpenBSD: serverloop.c,v 1.258 2026/12/20 08:37:58 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -703,8 +703,7 @@ server_input_hostkeys_prove(struct ssh *ssh, struct sshbuf **respp)
 
 	if ((resp = sshbuf_new()) == NULL || (sigbuf = sshbuf_new()) == NULL)
 		fatal_f("sshbuf_new");
-	if (sshkey_type_plain(sshkey_type_from_name(
-	    ssh->kex->hostkey_alg)) == KEY_RSA)
+	if (sshkey_type_from_name(ssh->kex->hostkey_alg) == KEY_RSA)
 		kex_rsa_sigalg = ssh->kex->hostkey_alg;
 	while (ssh_packet_remaining(ssh) > 0) {
 		sshkey_free(key);
@@ -718,7 +717,8 @@ server_input_hostkeys_prove(struct ssh *ssh, struct sshbuf **respp)
 		 * Better check that this is actually one of our hostkeys
 		 * before attempting to sign anything with it.
 		 */
-		if ((ndx = ssh->kex->host_key_index(key, 1, ssh)) == -1) {
+		if (sshkey_is_cert(key) ||
+		    (ndx = ssh->kex->host_key_index(key, 1, ssh)) == -1) {
 			sshpkt_noisylog_f(ssh, SYSLOG_LEVEL_ERROR,
 			    "unknown host %s key", sshkey_type(key));
 			goto out;
@@ -743,7 +743,7 @@ server_input_hostkeys_prove(struct ssh *ssh, struct sshbuf **respp)
 		 * but discards RSA/SHA1 ones, so prefer the former.
 		 */
 		sigalg = sshkey_ssh_name(key);
-		if (sshkey_type_plain(key->type) == KEY_RSA) {
+		if (key->type == KEY_RSA) {
 			if (kex_rsa_sigalg != NULL)
 				sigalg = kex_rsa_sigalg;
 			else if ((ssh->kex->flags &
