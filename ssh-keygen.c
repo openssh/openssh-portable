@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.521 2026/12/18 12:01:19 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.522 2026/12/20 02:31:37 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -3382,9 +3382,14 @@ sk_suffix(const char *application, const uint8_t *user, size_t userlen)
 	slen = userlen - i;
 	if (asmprintf(&cp, INT_MAX, NULL, "%.*s", (int)slen, user) == -1)
 		fatal_f("asmprintf failed");
-	/* Don't emit a user-id that contains path or control characters */
+	/*
+	 * Don't emit a user-id that contains path or control characters.
+	 * NB. asmprintf() without a width doesn't escape \r, \n or \t and
+	 * "%s" stops at an embedded NUL, so check for these explicitly.
+	 */
 	if (strchr(cp, '/') != NULL || strstr(cp, "..") != NULL ||
-	    strchr(cp, '\\') != NULL) {
+	    strchr(cp, '\\') != NULL || strpbrk(cp, "\r\n\t") != NULL ||
+	    memchr(user, '\0', slen) != NULL) {
 		free(cp);
 		cp = tohex(user, slen);
 	}
