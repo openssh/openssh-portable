@@ -1,4 +1,4 @@
-/* $OpenBSD: misc.c,v 1.229 2026/12/18 11:09:38 djm Exp $ */
+/* $OpenBSD: misc.c,v 1.230 2026/12/20 02:20:10 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2005-2020 Damien Miller.  All rights reserved.
@@ -2110,6 +2110,27 @@ strcmp_maybe_null(const char *a, const char *b)
 	return 1;
 }
 
+static int
+forward_empty(const struct Forward *fwd)
+{
+	return fwd->listen_host == NULL && fwd->listen_path == NULL &&
+	    fwd->listen_port <= 0 && fwd->connect_host == NULL &&
+	    fwd->connect_path == NULL && fwd->connect_port <= 0;
+}
+
+void
+forward_clear(struct Forward *fwd)
+{
+	free(fwd->listen_host);
+	free(fwd->listen_path);
+	free(fwd->connect_host);
+	free(fwd->connect_path);
+	memset(fwd, 0, sizeof(*fwd));
+	fwd->listen_port = -1;
+	fwd->connect_port = -1;
+	fwd->handle = -1;
+}
+
 /*
  * Compare two forwards, returning non-zero if they are identical or
  * zero otherwise.
@@ -2117,6 +2138,8 @@ strcmp_maybe_null(const char *a, const char *b)
 int
 forward_equals(const struct Forward *a, const struct Forward *b)
 {
+	if (forward_empty(a) || forward_empty(b))
+		return 0;
 	if (strcmp_maybe_null(a->listen_host, b->listen_host) == 0)
 		return 0;
 	if (a->listen_port != b->listen_port)

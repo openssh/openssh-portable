@@ -1,4 +1,4 @@
-/* $OpenBSD: mux.c,v 1.126 2026/12/17 06:26:41 djm Exp $ */
+/* $OpenBSD: mux.c,v 1.127 2026/12/20 02:20:10 djm Exp $ */
 /*
  * Copyright (c) 2002-2008 Damien Miller <djm@openbsd.org>
  *
@@ -634,35 +634,6 @@ format_forward(u_int ftype, struct Forward *fwd)
 	return ret;
 }
 
-static int
-compare_host(const char *a, const char *b)
-{
-	if (a == NULL && b == NULL)
-		return 1;
-	if (a == NULL || b == NULL)
-		return 0;
-	return strcmp(a, b) == 0;
-}
-
-static int
-compare_forward(struct Forward *a, struct Forward *b)
-{
-	if (!compare_host(a->listen_host, b->listen_host))
-		return 0;
-	if (!compare_host(a->listen_path, b->listen_path))
-		return 0;
-	if (a->listen_port != b->listen_port)
-		return 0;
-	if (!compare_host(a->connect_host, b->connect_host))
-		return 0;
-	if (!compare_host(a->connect_path, b->connect_path))
-		return 0;
-	if (a->connect_port != b->connect_port)
-		return 0;
-
-	return 1;
-}
-
 static void
 mux_confirm_remote_forward(struct ssh *ssh, int type, uint32_t seq, void *ctxt)
 {
@@ -771,6 +742,7 @@ mux_master_process_open_fwd(struct ssh *ssh, u_int rid,
 	    ftype != MUX_FWD_DYNAMIC) {
 		logit_f("invalid forwarding type %u", ftype);
  invalid:
+		free(fwd_desc);
 		free(listen_addr);
 		free(connect_addr);
 		reply_error(reply, MUX_S_FAILURE, rid,
@@ -786,7 +758,9 @@ mux_master_process_open_fwd(struct ssh *ssh, u_int rid,
 		    "are mutually exclusive");
 		goto invalid;
 	}
-	if (fwd.listen_port != PORT_STREAMLOCAL && fwd.listen_port >= 65536) {
+	if (fwd.listen_port != PORT_STREAMLOCAL &&
+	    (fwd.listen_port >= 65536 ||
+	    (ftype != MUX_FWD_REMOTE && fwd.listen_port == 0))) {
 		logit_f("invalid listen port %u", fwd.listen_port);
 		goto invalid;
 	}
@@ -809,7 +783,7 @@ mux_master_process_open_fwd(struct ssh *ssh, u_int rid,
 	case MUX_FWD_LOCAL:
 	case MUX_FWD_DYNAMIC:
 		for (i = 0; i < options.num_local_forwards; i++) {
-			if (compare_forward(&fwd,
+			if (forward_equals(&fwd,
 			    options.local_forwards + i)) {
  exists:
 				debug2_f("found existing forwarding");
@@ -820,7 +794,7 @@ mux_master_process_open_fwd(struct ssh *ssh, u_int rid,
 		break;
 	case MUX_FWD_REMOTE:
 		for (i = 0; i < options.num_remote_forwards; i++) {
-			if (!compare_forward(&fwd, options.remote_forwards + i))
+			if (!forward_equals(&fwd, options.remote_forwards + i))
 				continue;
 			if (fwd.listen_port != 0)
 				goto exists;
@@ -960,7 +934,7 @@ mux_master_process_close_fwd(struct ssh *ssh, u_int rid,
 	case MUX_FWD_LOCAL:
 	case MUX_FWD_DYNAMIC:
 		for (i = 0; i < options.num_local_forwards; i++) {
-			if (compare_forward(&fwd,
+			if (forward_equals(&fwd,
 			    options.local_forwards + i)) {
 				found_fwd = options.local_forwards + i;
 				break;
@@ -969,7 +943,7 @@ mux_master_process_close_fwd(struct ssh *ssh, u_int rid,
 		break;
 	case MUX_FWD_REMOTE:
 		for (i = 0; i < options.num_remote_forwards; i++) {
-			if (compare_forward(&fwd,
+			if (forward_equals(&fwd,
 			    options.remote_forwards + i)) {
 				found_fwd = options.remote_forwards + i;
 				break;
@@ -1000,13 +974,7 @@ mux_master_process_close_fwd(struct ssh *ssh, u_int rid,
 		reply_error(reply, MUX_S_FAILURE, rid, error_reason);
 	else {
 		reply_ok(reply, rid);
-		free(found_fwd->listen_host);
-		free(found_fwd->listen_path);
-		free(found_fwd->connect_host);
-		free(found_fwd->connect_path);
-		found_fwd->listen_host = found_fwd->connect_host = NULL;
-		found_fwd->listen_path = found_fwd->connect_path = NULL;
-		found_fwd->listen_port = found_fwd->connect_port = 0;
+		forward_clear(found_fwd);
 	}
  out:
 	free(fwd_desc);

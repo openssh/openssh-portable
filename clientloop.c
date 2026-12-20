@@ -1,4 +1,4 @@
-/* $OpenBSD: clientloop.c,v 1.442 2026/12/15 10:14:58 djm Exp $ */
+/* $OpenBSD: clientloop.c,v 1.443 2026/12/20 02:20:10 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1050,11 +1050,7 @@ client_confirm_remote_forward(struct ssh *ssh, int type, struct Forward *rfwd,
 	debug2_f("clearing registered forwarding for listen %d, connect %s:%d",
 	    rfwd->listen_port, rfwd->connect_path ? rfwd->connect_path :
 	    rfwd->connect_host, rfwd->connect_port);
-	free(rfwd->listen_host);
-	free(rfwd->listen_path);
-	free(rfwd->connect_host);
-	free(rfwd->connect_path);
-	memset(rfwd, 0, sizeof(*rfwd));
+	forward_clear(rfwd);
 	return -1;
 }
 

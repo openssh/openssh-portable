@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh.c,v 1.654 2026/12/18 12:16:24 djm Exp $ */
+/* $OpenBSD: ssh.c,v 1.655 2026/12/20 02:20:10 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1918,6 +1918,11 @@ control_persist_detach(void)
 		close(muxserver_sock);
 		muxserver_sock = -1;
 		options.control_master = SSHCTL_MASTER_NO;
+		/*
+		 * The master has already set up the forwardings (or
+		 * reported their failure), don't request them again.
+		 */
+		options.num_local_forwards = options.num_remote_forwards = 0;
 		(void)muxclient(options.control_path);
 		/* muxclient() doesn't return on success. */
 		fatal("Failed to connect to new control master");
@@ -2083,6 +2088,21 @@ ssh_init_forward_permissions(struct ssh *ssh, const char *what, char **opens,
 	}
 }
 
+/*
+ * Forget a forwarding that could not be established. The multiplexing
+ * master treats the entries in options.local_forwards/remote_forwards as
+ * active and answers requests for them from mux clients with success.
+ */
+static void
+forget_forward(struct Forward *fwd)
+{
+	free(fwd->listen_host);
+	free(fwd->listen_path);
+	free(fwd->connect_host);
+	free(fwd->connect_path);
+	memset(fwd, 0, sizeof(*fwd));
+}
+
 static void
 ssh_init_forwarding(struct ssh *ssh, char **ifname)
 {
@@ -2109,8 +2129,11 @@ ssh_init_forwarding(struct ssh *ssh, char **ifname)
 		    options.local_forwards[i].connect_path :
 		    options.local_forwards[i].connect_host,
 		    options.local_forwards[i].connect_port);
-		success += channel_setup_local_fwd_listener(ssh,
-		    &options.local_forwards[i], &options.fwd_opts);
+		if (channel_setup_local_fwd_listener(ssh,
+		    &options.local_forwards[i], &options.fwd_opts))
+			success++;
+		else
+			forget_forward(&options.local_forwards[i]);
 	}
 	if (i > 0 && success != i && options.exit_on_forward_failure)
 		fatal("Could not request local forwarding.");
@@ -2142,8 +2165,10 @@ ssh_init_forwarding(struct ssh *ssh, char **ifname)
 			forward_confirms_pending++;
 		} else if (options.exit_on_forward_failure)
 			fatal("Could not request remote forwarding.");
-		else
+		else {
 			logit("Warning: Could not request remote forwarding.");
+			forget_forward(&options.remote_forwards[i]);
+		}
 	}
 
 	/* Initiate tunnel forwarding. */

@@ -1,4 +1,4 @@
-/* $OpenBSD: misc.h,v 1.122 2026/12/18 11:09:38 djm Exp $ */
+/* $OpenBSD: misc.h,v 1.123 2026/12/20 02:20:10 djm Exp $ */
 
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
@@ -40,6 +40,7 @@ struct Forward {
 };
 
 int forward_equals(const struct Forward *, const struct Forward *);
+void forward_clear(struct Forward *);
 int permitopen_port(const char *p);
 
 int daemonized(void);
