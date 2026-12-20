@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor_fdpass.c,v 1.23 2026/02/08 19:54:31 dtucker Exp $ */
+/* $OpenBSD: monitor_fdpass.c,v 1.24 2026/12/19 09:04:01 markus Exp $ */
 /*
  * Copyright 2001 Niels Provos <provos@citi.umich.edu>
  * All rights reserved.
@@ -157,6 +157,10 @@ mm_receive_fd(int sock)
 	cmsg = CMSG_FIRSTHDR(&msg);
 	if (cmsg == NULL) {
 		error_f("no message header");
+		return -1;
+	}
+	if (cmsg->cmsg_len < CMSG_LEN(sizeof(int))) {
+		error_f("short message header");
 		return -1;
 	}
 

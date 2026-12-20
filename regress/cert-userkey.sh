@@ -1,4 +1,4 @@
-#	$OpenBSD: cert-userkey.sh,v 1.34 2026/09/02 00:39:18 djm Exp $
+#	$OpenBSD: cert-userkey.sh,v 1.35 2026/12/20 14:02:23 djm Exp $
 #	Placed in the Public Domain.
 
 tid="certified user keys"
@@ -137,6 +137,54 @@ for ktype in $EXTRA_TYPES $PLAIN_TYPES ; do
 	    -F $OBJ/ssh_proxy somehost true >/dev/null 2>&1
 	if [ $? -eq 0 ]; then
 		fail "ssh cert connect succeeded unexpectedly"
+	fi
+
+	# authorized_principals with space-separated key options
+	verbose "$tid: ${_prefix} authorized_principals space-separated key opts"
+	echo 'restrict command="true" mekmitasdigoat' > \
+	    $OBJ/authorized_principals_${USER}_X
+	${SSH} -i $OBJ/cert_user_key_${ktype} \
+	    -F $OBJ/ssh_proxy somehost true >/dev/null 2>&1
+	if [ $? -eq 0 ]; then
+		fail "ssh cert connect succeeded unexpectedly"
+	fi
+
+	# authorized_principals with comma and space between key options
+	verbose "$tid: ${_prefix} authorized_principals comma-space key opts"
+	echo 'no-pty, command="true" mekmitasdigoat' > \
+	    $OBJ/authorized_principals_${USER}_X
+	${SSH} -i $OBJ/cert_user_key_${ktype} \
+	    -F $OBJ/ssh_proxy somehost true >/dev/null 2>&1
+	if [ $? -eq 0 ]; then
+		fail "ssh cert connect succeeded unexpectedly"
+	fi
+
+	# authorized_principals with trailing comma in key options
+	verbose "$tid: ${_prefix} authorized_principals trailing comma key opt"
+	echo 'no-pty, mekmitasdigoat' > $OBJ/authorized_principals_${USER}_X
+	${SSH} -i $OBJ/cert_user_key_${ktype} \
+	    -F $OBJ/ssh_proxy somehost true >/dev/null 2>&1
+	if [ $? -eq 0 ]; then
+		fail "ssh cert connect succeeded unexpectedly"
+	fi
+
+	# authorized_principals with quoted space in key option and no principal
+	verbose "$tid: ${_prefix} authorized_principals quoted space no principal"
+	echo 'command="true foo"' > $OBJ/authorized_principals_${USER}_X
+	${SSH} -i $OBJ/cert_user_key_${ktype} \
+	    -F $OBJ/ssh_proxy somehost true >/dev/null 2>&1
+	if [ $? -eq 0 ]; then
+		fail "ssh cert connect succeeded unexpectedly"
+	fi
+
+	# authorized_principals with quoted space in key option and tab separator
+	verbose "$tid: ${_prefix} authorized_principals quoted space tab separator"
+	printf 'command="true foo"\tmekmitasdigoat\n' > \
+	    $OBJ/authorized_principals_${USER}_X
+	${SSH} -i $OBJ/cert_user_key_${ktype} \
+	    -F $OBJ/ssh_proxy somehost false >/dev/null 2>&1
+	if [ $? -ne 0 ]; then
+		fail "ssh cert connect failed"
 	fi
 
 	# authorized_principals with command=false

@@ -1,4 +1,4 @@
-/* $OpenBSD: sshd-auth.c,v 1.20 2026/09/16 00:29:44 djm Exp $ */
+/* $OpenBSD: sshd-auth.c,v 1.26 2026/12/14 22:00:38 markus Exp $ */
 /*
  * SSH2 implementation:
  * Privilege Separation:
@@ -126,8 +126,7 @@ static char **saved_argv;
 static int saved_argc;
 
 
-/* Daemon's agent connection */
-int auth_sock = -1;
+/* Host key agent is usable */
 static int have_agent = 0;
 
 u_int		num_hostkeys;
@@ -250,7 +249,9 @@ list_hostkey_types(void)
 		case KEY_ECDSA:
 		case KEY_ED25519:
 		case KEY_MLDSA44_ED25519:
-		case KEY_ECDSA_SK:
+		case KEY_MLDSA87_P384:
+		case KEY_ECDSA_P256_SK:
+		case KEY_ECDSA_P384_SK:
 		case KEY_ED25519_SK:
 			append_hostkey_type(b, sshkey_ssh_name(key));
 			break;
@@ -270,7 +271,9 @@ list_hostkey_types(void)
 		case KEY_ECDSA_CERT:
 		case KEY_ED25519_CERT:
 		case KEY_MLDSA44_ED25519_CERT:
-		case KEY_ECDSA_SK_CERT:
+		case KEY_MLDSA87_P384_CERT:
+		case KEY_ECDSA_P256_SK_CERT:
+		case KEY_ECDSA_P384_SK_CERT:
 		case KEY_ED25519_SK_CERT:
 			append_hostkey_type(b, sshkey_ssh_name(key));
 			break;
@@ -295,7 +298,9 @@ get_hostkey_public_by_type(int type, int nid, struct ssh *ssh)
 		case KEY_ECDSA_CERT:
 		case KEY_ED25519_CERT:
 		case KEY_MLDSA44_ED25519_CERT:
-		case KEY_ECDSA_SK_CERT:
+		case KEY_MLDSA87_P384_CERT:
+		case KEY_ECDSA_P256_SK_CERT:
+		case KEY_ECDSA_P384_SK_CERT:
 		case KEY_ED25519_SK_CERT:
 			key = host_certificates[i];
 			break;
@@ -307,9 +312,11 @@ get_hostkey_public_by_type(int type, int nid, struct ssh *ssh)
 			continue;
 		switch (type) {
 		case KEY_ECDSA:
-		case KEY_ECDSA_SK:
+		case KEY_ECDSA_P256_SK:
+		case KEY_ECDSA_P384_SK:
 		case KEY_ECDSA_CERT:
-		case KEY_ECDSA_SK_CERT:
+		case KEY_ECDSA_P256_SK_CERT:
+		case KEY_ECDSA_P384_SK_CERT:
 			if (key->ecdsa_nid != nid)
 				continue;
 			/* FALLTHROUGH */
@@ -596,7 +603,8 @@ main(int ac, char **av)
 		sock_in = sock_out = dup(STDIN_FILENO);
 	}
 
-	if (stdfd_devnull(1, 1, 0) == -1)
+	/* Logging goes via monitor, but leave stderr around if debugging */
+	if (stdfd_devnull(1, 1, !debug_flag) == -1)
 		error("stdfd_devnull failed");
 	debug("network sockets: %d, %d", sock_in, sock_out);
 
@@ -749,17 +757,18 @@ main(int ac, char **av)
 int
 sshd_hostkey_sign(struct ssh *ssh, struct sshkey *privkey,
     struct sshkey *pubkey, u_char **signature, size_t *slenp,
-    const u_char *data, size_t dlen, const char *alg)
+    const u_char *data, size_t dlen, const char *alg,
+    const struct sshbuf *hash_input)
 {
 	if (privkey) {
 		if (mm_sshkey_sign(ssh, privkey, signature, slenp,
 		    data, dlen, alg, options.sk_provider, NULL,
-		    ssh->compat) < 0)
+		    ssh->compat, hash_input) < 0)
 			fatal_f("privkey sign failed");
 	} else {
 		if (mm_sshkey_sign(ssh, pubkey, signature, slenp,
 		    data, dlen, alg, options.sk_provider, NULL,
-		    ssh->compat) < 0)
+		    ssh->compat, hash_input) < 0)
 			fatal_f("pubkey sign failed");
 	}
 	return 0;

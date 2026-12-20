@@ -1,4 +1,4 @@
-/* 	$OpenBSD: tests.c,v 1.8 2026/06/29 07:46:22 djm Exp $ */
+/* 	$OpenBSD: tests.c,v 1.12 2026/12/06 01:22:22 djm Exp $ */
 /*
  * Regress test for sshbuf.h buffer API
  *
@@ -116,10 +116,20 @@ tests(void)
 	check_sig("mldsa44-ed25519.pub", "mldsa44-ed25519.sig", msg, namespace);
 	TEST_DONE();
 
+#ifdef WITH_OPENSSL
+	TEST_START("check MLDSA87-P384 signature");
+	check_sig("mldsa87-p384.pub", "mldsa87-p384.sig", msg, namespace);
+	TEST_DONE();
+#endif
+
 #ifdef ENABLE_SK
 #if defined(WITH_OPENSSL)
 	TEST_START("check ECDSA-SK signature");
 	check_sig("ecdsa_sk.pub", "ecdsa_sk.sig", msg, namespace);
+	TEST_DONE();
+
+	TEST_START("check ECDSA384-SK signature");
+	check_sig("ecdsa384_sk.pub", "ecdsa384_sk.sig", msg, namespace);
 	TEST_DONE();
 #endif
 
@@ -132,6 +142,13 @@ tests(void)
 	check_sig("ecdsa_sk_webauthn.pub", "ecdsa_sk_webauthn.sig",
 	    msg, namespace);
 	TEST_DONE();
+
+#if 0
+	TEST_START("check ECDSA384-SK webauthn signature");
+	check_sig("ecdsa384_sk_webauthn.pub", "ecdsa384_sk_webauthn.sig",
+	    msg, namespace);
+	TEST_DONE();
+#endif
 #endif
 #endif /* ENABLE_SK */
 

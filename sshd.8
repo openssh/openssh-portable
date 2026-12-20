@@ -33,8 +33,8 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.\" $OpenBSD: sshd.8,v 1.333 2026/11/25 08:37:34 djm Exp $
-.Dd $Mdocdate: November 25 2026 $
+.\" $OpenBSD: sshd.8,v 1.342 2026/12/20 09:13:19 djm Exp $
+.Dd $Mdocdate: December 20 2026 $
 .Dt SSHD 8
 .Os
 .Sh NAME
@@ -182,7 +182,8 @@ host key files are normally not readable by anyone but root).
 The default is
 .Pa /etc/ssh/ssh_host_ecdsa_key ,
 .Pa /etc/ssh/ssh_host_ed25519_key ,
-.Pa /etc/ssh/ssh_host_mldsa44_ed25519_key
+.Pa /etc/ssh/ssh_host_mldsa44_ed25519_key ,
+.Pa /etc/ssh/ssh_host_mldsa87_p384_key
 and
 .Pa /etc/ssh/ssh_host_rsa_key .
 It is possible to have multiple host key files for
@@ -464,6 +465,8 @@ The supported key types are:
 .It
 sk-ecdsa-sha2-nistp256@openssh.com
 .It
+sk-ecdsa-sha2-nistp384@openssh.com
+.It
 ecdsa-sha2-nistp256
 .It
 ecdsa-sha2-nistp384
@@ -476,6 +479,8 @@ ssh-ed25519
 .It
 ssh-mldsa44-ed25519
 .It
+ssh-mldsa87-p384
+.It
 ssh-rsa
 .El
 .Pp
@@ -484,13 +489,15 @@ user to identify the key).
 .Pp
 Note that lines in this file can be several hundred bytes long
 (because of the size of the public key encoding) up to a limit of
-8 kilobytes, which permits RSA keys up to 16 kilobits.
+256 kilobytes; longer lines are ignored.
 You don't want to type them in; instead, copy the
 .Pa id_ecdsa.pub ,
+.Pa id_ecdsa384_sk.pub ,
 .Pa id_ecdsa_sk.pub ,
 .Pa id_ed25519.pub ,
 .Pa id_ed25519_sk.pub ,
 .Pa id_mldsa44_ed25519.pub ,
+.Pa id_mldsa87_p384.pub,
 or the
 .Pa id_rsa.pub
 file and edit it.
@@ -609,12 +616,22 @@ Multiple
 options may be applied separated by commas.
 Hostnames may include wildcards as described in the PATTERNS section in
 .Xr ssh_config 5 .
+Patterns that can only match addresses, i.e. those containing a colon
+or consisting solely of digits, dots and wildcards with at least one
+digit and one dot (such as 192.0.2.*), are only ever compared against
+numeric addresses and never against requested host names.
 A port specification of
 .Cm *
 matches any port.
 Note that the setting of
 .Cm GatewayPorts
-may further restrict listen addresses.
+may further restrict listen addresses:
+if
+.Cm GatewayPorts
+is set to
+.Cm yes
+then the listener is bound to the wildcard address and the request is
+refused unless the wildcard address is permitted.
 Note that
 .Xr ssh 1
 will send a hostname of
@@ -661,14 +678,16 @@ option.
 Do not require demonstration of user presence
 for signatures made using this key.
 This option only makes sense for the FIDO authenticator algorithms
-.Cm ecdsa-sk
+.Cm ecdsa-sk ,
+.Cm ecdsa384-sk
 and
 .Cm ed25519-sk .
 .It Cm verify-required
 Require that signatures made using this key attest that they verified
 the user, e.g. via a PIN.
 This option only makes sense for the FIDO authenticator algorithms
-.Cm ecdsa-sk
+.Cm ecdsa-sk ,
+.Cm ecdsa384-sk
 and
 .Cm ed25519-sk .
 .It Cm restrict
@@ -812,6 +831,9 @@ authentication or as certification authorities, but instead will
 produce a warning from
 .Xr ssh 1
 when they are encountered.
+It is recommended that revoked keys are listed with a wildcard
+.Ql *
+hostname where practical.
 .Pp
 It is permissible (but not
 recommended) to have several lines or different host keys for the same
@@ -890,7 +912,7 @@ secret, but the recommended permissions are read/write/execute for the user,
 and not accessible by others.
 .Pp
 .It Pa ~/.ssh/authorized_keys
-Lists the public keys (ECDSA, Ed25519, RSA)
+Lists the public keys
 that can be used for logging in as this user.
 The format of this file is described above.
 The content of the file is not highly sensitive, but the recommended
@@ -968,6 +990,7 @@ rlogin/rsh.
 .It Pa /etc/ssh/ssh_host_ecdsa_key
 .It Pa /etc/ssh/ssh_host_ed25519_key
 .It Pa /etc/ssh/ssh_host_mldsa44_ed25519_key
+.It Pa /etc/ssh/ssh_host_mldsa87_p384_key
 .It Pa /etc/ssh/ssh_host_rsa_key
 These files contain the private parts of the host keys.
 These files should only be owned by root, readable only by root, and not
@@ -979,6 +1002,7 @@ does not start if these files are group/world-accessible.
 .It Pa /etc/ssh/ssh_host_ecdsa_key.pub
 .It Pa /etc/ssh/ssh_host_ed25519_key.pub
 .It Pa /etc/ssh/ssh_host_mldsa44_ed25519_key.pub
+.It Pa /etc/ssh/ssh_host_mldsa87_p384_key.pub
 .It Pa /etc/ssh/ssh_host_rsa_key.pub
 These files contain the public parts of the host keys.
 These files should be world-readable but writable only by
@@ -1043,13 +1067,19 @@ The content of this file is not sensitive; it can be world-readable.
 .Xr inetd 8 ,
 .Xr sftp-server 8
 .Sh AUTHORS
-OpenSSH is a derivative of the original and free
-ssh 1.2.12 release by Tatu Ylonen.
-Aaron Campbell, Bob Beck, Markus Friedl, Niels Provos,
-Theo de Raadt and Dug Song
-removed many bugs, re-added newer features and
-created OpenSSH.
-Markus Friedl contributed the support for SSH
-protocol versions 1.5 and 2.0.
-Niels Provos and Markus Friedl contributed support
-for privilege separation.
+OpenSSH is a derivative of the original and free ssh 1.2.12 release by
+.An Tatu Ylonen .
+.An Aaron Campbell ,
+.An Bob Beck ,
+.An Markus Friedl ,
+.An Niels Provos ,
+.An Theo de Raadt
+and
+.An Dug Song
+removed many bugs, re-added newer features and created OpenSSH.
+.An Markus Friedl
+contributed the support for SSH protocol versions 1.5 and 2.0.
+.An Niels Provos
+and
+.An Markus Friedl
+contributed support for privilege separation.

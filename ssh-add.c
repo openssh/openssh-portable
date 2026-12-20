@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-add.c,v 1.192 2026/10/29 22:53:23 djm Exp $ */
+/* $OpenBSD: ssh-add.c,v 1.198 2026/12/18 07:29:21 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -48,6 +48,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pwd.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -78,14 +79,18 @@ extern char *__progname;
 
 /* Default files to add */
 static char *default_files[] = {
+	_PATH_SSH_CLIENT_ID_MLDSA44_ED25519,
 #ifdef WITH_OPENSSL
-	_PATH_SSH_CLIENT_ID_RSA,
-	_PATH_SSH_CLIENT_ID_ECDSA,
+	_PATH_SSH_CLIENT_ID_MLDSA87_P384,
+	_PATH_SSH_CLIENT_ID_ECDSA384_SK,
 	_PATH_SSH_CLIENT_ID_ECDSA_SK,
+	_PATH_SSH_CLIENT_ID_ECDSA,
 #endif /* WITH_OPENSSL */
 	_PATH_SSH_CLIENT_ID_ED25519,
 	_PATH_SSH_CLIENT_ID_ED25519_SK,
-	_PATH_SSH_CLIENT_ID_MLDSA44_ED25519,
+#ifdef WITH_OPENSSL
+	_PATH_SSH_CLIENT_ID_RSA,
+#endif /* WITH_OPENSSL */
 	NULL
 };
 
@@ -703,9 +708,9 @@ static void
 parse_dest_constraint_hop(const char *s, struct dest_constraint_hop *dch,
     char **hostkey_files)
 {
-	char *user = NULL, *host, *os, *path;
+	char *user = NULL, *host, *os, *path, *cp, *noport = NULL;
 	size_t i;
-	struct hostkeys *hostkeys;
+	struct hostkeys *hostkeys, *noport_hostkeys = NULL;
 	const struct hostkey_entry *hke;
 	int r, want_ca;
 
@@ -733,10 +738,21 @@ parse_dest_constraint_hop(const char *s, struct dest_constraint_hop *dch,
 		fatal_f("no hostkey files");
 	/* Otherwise we need to look up the keys for this hostname */
 	hostkeys = init_hostkeys();
+	/*
+	 * Entries without a port identifier apply to all ports on the host,
+	 * so also load these to check for revoked keys, as ssh(1) does.
+	 */
+	if (*host == '[' && (cp = strstr(host, "]:")) != NULL) {
+		noport = xstrdup(host + 1);
+		noport[cp - host - 1] = '\0';
+		noport_hostkeys = init_hostkeys();
+	}
 	for (i = 0; hostkey_files[i]; i++) {
 		path = tilde_expand_filename(hostkey_files[i], getuid());
 		debug2_f("looking up host keys for \"%s\" in %s", host, path);
                 load_hostkeys(hostkeys, host, path, 0);
+		if (noport_hostkeys != NULL)
+			load_hostkeys(noport_hostkeys, noport, path, 0);
 		free(path);
 	}
 	dch->user = user == NULL ? NULL : xstrdup(user);
@@ -746,6 +762,16 @@ parse_dest_constraint_hop(const char *s, struct dest_constraint_hop *dch,
 		want_ca = hke->marker == MRK_CA;
 		if (hke->marker != MRK_NONE && !want_ca)
 			continue;
+		/* A revoked key must never identify a permitted host */
+		if (check_key_in_hostkeys(hostkeys, hke->key,
+		    NULL) == HOST_REVOKED || (noport_hostkeys != NULL &&
+		    check_key_in_hostkeys(noport_hostkeys, hke->key,
+		    NULL) == HOST_REVOKED)) {
+			logit("Ignoring revoked %s %skey for \"%s\" at %s:%lu",
+			    sshkey_type(hke->key), want_ca ? "CA " : "",
+			    host, hke->file, hke->line);
+			continue;
+		}
 		debug3_f("%s%s%s: adding %s %skey from %s:%lu as key %u",
 		    user == NULL ? "": user, user == NULL ? "" : "@",
 		    host, sshkey_type(hke->key), want_ca ? "CA " : "",
@@ -763,6 +789,9 @@ parse_dest_constraint_hop(const char *s, struct dest_constraint_hop *dch,
 	if (dch->nkeys == 0)
 		fatal("No host keys found for destination \"%s\"", host);
 	free_hostkeys(hostkeys);
+	if (noport_hostkeys != NULL)
+		free_hostkeys(noport_hostkeys);
+	free(noport);
 	free(os);
 	return;
 }
@@ -833,6 +862,9 @@ main(int argc, char **argv)
 
 	/* Ensure that fds 0, 1 and 2 are open or directed to /dev/null */
 	sanitise_stdfd();
+
+	/* A write to an agent that has hung up must fail, not kill us */
+	ssh_signal(SIGPIPE, SIG_IGN);
 
 	__progname = ssh_get_progname(argv[0]);
 	seed_rng();

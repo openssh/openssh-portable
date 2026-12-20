@@ -1,4 +1,4 @@
-/* $OpenBSD: auth2-pubkeyfile.c,v 1.8 2026/04/02 07:48:13 djm Exp $ */
+/* $OpenBSD: auth2-pubkeyfile.c,v 1.12 2026/12/20 14:01:57 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2010 Damien Miller.  All rights reserved.
@@ -52,6 +52,80 @@
 #include "ssherr.h"
 #include "xmalloc.h"
 
+/* Maximum length of a line in authorized_keys/authorized_principals */
+#define AUTHFILE_LINE_MAX	(256 * 1024)
+
+/*
+ * The files processed here may be under the user's control and are read in
+ * full for every key a client offers, before it has proven possession of
+ * any. Rate-limit the messages logged about individual lines so that the
+ * contents of a file can't be used to flood the log. Returns the level at
+ * which a message usually logged at "level" should be logged now.
+ */
+static LogLevel
+ratelimited_loglevel(LogLevel level)
+{
+	static struct log_ratelimit_ctx ratelimit;
+	static int init_done, warned;
+	int ratelimited;
+	u_int ndropped = 0;
+
+	if (!init_done) {
+		init_done = 1;
+		log_ratelimit_init(&ratelimit, 16, 60, 30, 2*60);
+	}
+	ratelimited = log_ratelimit(&ratelimit, time(NULL), NULL, &ndropped);
+	if (ratelimited && !warned) {
+		/* Process is per-connection; it may not live to log periodically */
+		warned = 1;
+		logit("authorized keys/principals logging rate-limited: "
+		    "further messages logged at debug level");
+	}
+	if (ndropped != 0) {
+		logit("authorized keys/principals logging rate-limited: "
+		    "additional %u messages dropped", ndropped);
+	}
+	return ratelimited ? SYSLOG_LEVEL_DEBUG1 : level;
+}
+
+/*
+ * Read an entire line from an authorized_keys-format file into a fixed-size
+ * buffer, discarding lines that exceed the buffer size. Returns 0 on success,
+ * -1 on EOF or error. Used instead of getline(3) because the file is
+ * controlled by the (not yet authenticated) user and read by the privileged
+ * monitor, so the memory a single line can consume must be bounded.
+ */
+static int
+read_authfile_line(FILE *f, const char *filename, char *buf, size_t bufsz,
+    u_long *lineno)
+{
+	int discarding = 0;
+
+	for (;;) {
+		/* fgets(3) only overwrites this byte if it fills the buffer */
+		buf[bufsz - 1] = 1;
+		if (fgets(buf, bufsz, f) == NULL)
+			return -1;
+		if (buf[bufsz - 1] == '\0' && buf[bufsz - 2] != '\n') {
+			/* buffer full with no newline: line is too long */
+			if (!discarding) {
+				(*lineno)++;
+				debug_f("%s line %lu exceeds size limit",
+				    filename, *lineno);
+				discarding = 1;
+			}
+			continue;
+		}
+		if (discarding) {
+			/* end of an over-long line */
+			discarding = 0;
+			continue;
+		}
+		(*lineno)++;
+		return 0;
+	}
+}
+
 int
 auth_authorise_keyopts(struct passwd *pw, struct sshauthopt *opts,
     int allow_cert_authority, const char *remote_ip, const char *remote_host,
@@ -99,7 +173,8 @@ auth_authorise_keyopts(struct passwd *pw, struct sshauthopt *opts,
 			auth_debug_add("%s: invalid from criteria", loc);
 			/* FALLTHROUGH */
 		case 0:
-			logit("%s: Authentication tried for %.100s with "
+			do_log2(ratelimited_loglevel(SYSLOG_LEVEL_INFO),
+			    "%s: Authentication tried for %.100s with "
 			    "correct key but not from a permitted "
 			    "host (host=%.200s, ip=%.200s, required=%.200s).",
 			    loc, pw->pw_name, remote_host, remote_ip,
@@ -121,10 +196,12 @@ auth_authorise_keyopts(struct passwd *pw, struct sshauthopt *opts,
 		case -1:
 		default:
 			/* invalid */
-			error("%s: Certificate source-address invalid", loc);
+			do_log2(ratelimited_loglevel(SYSLOG_LEVEL_ERROR),
+			    "%s: Certificate source-address invalid", loc);
 			/* FALLTHROUGH */
 		case 0:
-			logit("%s: Authentication tried for %.100s with valid "
+			do_log2(ratelimited_loglevel(SYSLOG_LEVEL_INFO),
+			    "%s: Authentication tried for %.100s with valid "
 			    "certificate but not from a permitted source "
 			    "address (%.200s).", loc, pw->pw_name, remote_ip);
 			auth_debug_add("%s: Your address '%.200s' is not "
@@ -134,12 +211,12 @@ auth_authorise_keyopts(struct passwd *pw, struct sshauthopt *opts,
 		}
 	}
 	/*
-	 *
-	 * XXX this is spammy. We should report remotely only for keys
-	 *     that are successful in actual auth attempts, and not PK_OK
-	 *     tests.
+	 * Log locally only. The client has not proven possession of the
+	 * key at this point (this is also reached for PK_OK tests and for
+	 * attempts whose signature later fails), so the options are
+	 * reported remotely only after the signature has been verified.
 	 */
-	auth_log_authopts(loc, opts, 1);
+	auth_log_authopts(loc, opts, 0);
 
 	return 0;
 }
@@ -194,14 +271,23 @@ auth_check_principals_line(char *cp, const struct sshkey_cert *cert,
 	 * key options.
 	 */
 	line_opts = NULL;
-	if ((ep = strrchr(cp, ' ')) != NULL ||
-	    (ep = strrchr(cp, '\t')) != NULL) {
-		for (; *ep == ' ' || *ep == '\t'; ep++)
-			;
+	if (strpbrk(cp, " \t") != NULL) {
 		line_opts = cp;
-		cp = ep;
+		if (sshkey_advance_past_options(&cp) != 0)
+			reason = "invalid key option string";
+		else if (*cp == '\0')
+			reason = "missing principal name";
+		else {
+			*cp++ = '\0';
+			skip_space(&cp);
+			if (*cp == '\0')
+				reason = "missing principal name";
+			else if (strpbrk(cp, " \t") != NULL)
+				reason = "unexpected whitespace";
+		}
 	}
-	if ((opts = sshauthopt_parse(line_opts, &reason)) == NULL) {
+	if (reason != NULL ||
+	    (opts = sshauthopt_parse(line_opts, &reason)) == NULL) {
 		debug("%s: bad principals options: %s", loc, reason);
 		auth_debug_add("%s: bad principals options: %s", loc, reason);
 		return -1;
@@ -226,16 +312,16 @@ int
 auth_process_principals(FILE *f, const char *file,
     const struct sshkey_cert *cert, struct sshauthopt **authoptsp)
 {
-	char loc[256], *line = NULL, *cp, *ep;
-	size_t linesize = 0;
+	char loc[256], *line, *cp, *ep;
 	u_long linenum = 0, nonblank = 0;
 	u_int found_principal = 0;
 
 	if (authoptsp != NULL)
 		*authoptsp = NULL;
 
-	while (getline(&line, &linesize, f) != -1) {
-		linenum++;
+	line = xmalloc(AUTHFILE_LINE_MAX);
+	while (read_authfile_line(f, file, line, AUTHFILE_LINE_MAX,
+	    &linenum) != -1) {
 		/* Always consume entire input */
 		if (found_principal)
 			continue;
@@ -391,7 +477,8 @@ auth_check_authkey_line(struct passwd *pw, struct sshkey *key,
 	goto out;
 
  cert_fail_reason:
-	error("Refusing certificate ID \"%s\" serial=%llu "
+	do_log2(ratelimited_loglevel(SYSLOG_LEVEL_ERROR),
+	    "Refusing certificate ID \"%s\" serial=%llu "
 	    "signed by %s CA %s via %s: %s", key->cert->key_id,
 	    (unsigned long long)key->cert->serial,
 	    sshkey_type(key->cert->signature_key), fp, loc, reason);
@@ -400,7 +487,7 @@ auth_check_authkey_line(struct passwd *pw, struct sshkey *key,
 	goto out;
 
  fail_reason:
-	error("%s at %s", reason, loc);
+	do_log2(ratelimited_loglevel(SYSLOG_LEVEL_ERROR), "%s at %s", reason, loc);
 	auth_debug_add("%s", reason);
  out:
 	free(fp);
@@ -420,16 +507,16 @@ auth_check_authkeys_file(struct passwd *pw, FILE *f, char *file,
     struct sshkey *key, const char *remote_ip,
     const char *remote_host, struct sshauthopt **authoptsp)
 {
-	char *cp, *line = NULL, loc[256];
-	size_t linesize = 0;
+	char *cp, *line, loc[256];
 	int found_key = 0;
 	u_long linenum = 0, nonblank = 0;
 
 	if (authoptsp != NULL)
 		*authoptsp = NULL;
 
-	while (getline(&line, &linesize, f) != -1) {
-		linenum++;
+	line = xmalloc(AUTHFILE_LINE_MAX);
+	while (read_authfile_line(f, file, line, AUTHFILE_LINE_MAX,
+	    &linenum) != -1) {
 		/* Always consume entire file */
 		if (found_key)
 			continue;

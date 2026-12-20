@@ -1,4 +1,4 @@
-#	$OpenBSD: principals-command.sh,v 1.15 2026/10/30 09:05:12 djm Exp $
+#	$OpenBSD: principals-command.sh,v 1.16 2026/12/20 14:02:23 djm Exp $
 #	Placed in the Public Domain.
 
 tid="authorized principals command"
@@ -117,6 +117,54 @@ ${SSH} -i $OBJ/cert_user_key \
     -F $OBJ/ssh_proxy somehost true >/dev/null 2>&1
 if [ $? -eq 0 ]; then
 	fail "ssh cert connect succeeded unexpectedly"
+fi
+
+# authorized_principals with space-separated key options
+verbose "$tid: authorized_principals space-separated key opts"
+echo 'restrict command="true" mekmitasdigoat' > \
+    $OBJ/authorized_principals_$USER
+${SSH} -i $OBJ/cert_user_key \
+    -F $OBJ/ssh_proxy somehost true >/dev/null 2>&1
+if [ $? -eq 0 ]; then
+	fail "ssh cert connect succeeded unexpectedly"
+fi
+
+# authorized_principals with comma and space between key options
+verbose "$tid: authorized_principals comma-space key opts"
+echo 'no-pty, command="true" mekmitasdigoat' > \
+    $OBJ/authorized_principals_$USER
+${SSH} -i $OBJ/cert_user_key \
+    -F $OBJ/ssh_proxy somehost true >/dev/null 2>&1
+if [ $? -eq 0 ]; then
+	fail "ssh cert connect succeeded unexpectedly"
+fi
+
+# authorized_principals with trailing comma in key options
+verbose "$tid: authorized_principals trailing comma key opt"
+echo 'no-pty, mekmitasdigoat' > $OBJ/authorized_principals_$USER
+${SSH} -i $OBJ/cert_user_key \
+    -F $OBJ/ssh_proxy somehost true >/dev/null 2>&1
+if [ $? -eq 0 ]; then
+	fail "ssh cert connect succeeded unexpectedly"
+fi
+
+# authorized_principals with quoted space in key option and no principal
+verbose "$tid: authorized_principals quoted space no principal"
+echo 'command="true foo"' > $OBJ/authorized_principals_$USER
+${SSH} -i $OBJ/cert_user_key \
+    -F $OBJ/ssh_proxy somehost true >/dev/null 2>&1
+if [ $? -eq 0 ]; then
+	fail "ssh cert connect succeeded unexpectedly"
+fi
+
+# authorized_principals with quoted space in key option and tab separator
+verbose "$tid: authorized_principals quoted space tab separator"
+printf 'command="true foo"\tmekmitasdigoat\n' > \
+    $OBJ/authorized_principals_$USER
+${SSH} -i $OBJ/cert_user_key \
+    -F $OBJ/ssh_proxy somehost false >/dev/null 2>&1
+if [ $? -ne 0 ]; then
+	fail "ssh cert connect failed"
 fi
 
 # authorized_principals with command=false

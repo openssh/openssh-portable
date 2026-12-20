@@ -1,4 +1,4 @@
-#	$OpenBSD: multiplex.sh,v 1.43 2026/09/23 21:45:51 djm Exp $
+#	$OpenBSD: multiplex.sh,v 1.47 2026/12/20 08:26:25 djm Exp $
 #	Placed in the Public Domain.
 
 tid="connection multiplexing"
@@ -16,11 +16,13 @@ P=3301  # test port
 wait_for_mux_master_ready()
 {
 	for i in 1 2 3 4 5 6 7 8 9; do
-		${SSH} -F $OBJ/ssh_config -S $CTL -Ocheck otherhost \
-		    >/dev/null 2>&1 && return 0
+		test -S "$CTL" && break
 		sleep $i
 	done
-	fatal "mux master never becomes ready"
+	# Bound the hello exchange and disable fallback to a direct connection.
+	${SSH} -F $OBJ/ssh_config -S $CTL -Ocheck -oConnectTimeout=10 \
+	    -oProxyCommand=false otherhost >/dev/null 2>&1 ||
+	    fatal "mux master never becomes ready"
 }
 
 maybe_add_scp_path_to_sshd
@@ -30,8 +32,8 @@ start_sshd
 start_mux_master()
 {
 	trace "start master, fork to background"
-	${SSH} -Nn2 -MS$CTL -F $OBJ/ssh_config -oSendEnv="_XXX_TEST" somehost \
-	    -E $TEST_REGRESS_LOGFILE 2>&1 &
+	${SSH} -Nn2 -MS$CTL -F $OBJ/ssh_config -oSendEnv="_XXX_TEST" "$@" \
+	    somehost -E $TEST_REGRESS_LOGFILE 2>&1 &
 	# NB. $SSH_PID will be killed by test-exec.sh:cleanup on fatal errors.
 	SSH_PID=$!
 	wait_for_mux_master_ready
@@ -143,6 +145,9 @@ ${SSH} -F $OBJ/ssh_config -S $CTL -Ocancel -L $P:localhost:$PORT otherhost \
      || fail "cancel local forward failed"
 ${SSH} -F $OBJ/ssh_config -p$P otherhost true \
      && fail "local forward port still listening"
+${SSH} -F $OBJ/ssh_config -S $CTL -Ocancel -L $P:localhost:$PORT otherhost \
+     >>$TEST_REGRESS_LOGFILE 2>&1 \
+     && fail "cancel of nonexistent local forward succeeded"
 
 verbose "test $tid: cmd forward remote (TCP)"
 ${SSH} -F $OBJ/ssh_config -S $CTL -Oforward -R $P:localhost:$PORT otherhost \
@@ -181,6 +186,33 @@ N=$(echo "xyzzy" | $NC -U $OBJ/unix-1.fwd 2>&1 | grep "xyzzy" | wc -l)
 test ${N} -eq 0 || fail "remote forward path still listening"
 rm -f $OBJ/unix-1.fwd
 
+verbose "test $tid: rejected remote forward does not retain permission (mux)"
+rm -f ${COPY} $OBJ/unix-[123].fwd
+touch $OBJ/unix-1.fwd
+${SSH} -F $OBJ/ssh_config -S $CTL -Oforward \
+    -R $OBJ/unix-1.fwd:$OBJ/unix-2.fwd otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    && fail "rejected mux remote forward unexpectedly succeeded"
+rm -f $OBJ/unix-1.fwd
+$NC -N -Ul $OBJ/unix-2.fwd < /dev/null > /dev/null &
+bad_pid=$!
+$NC -N -Ul $OBJ/unix-3.fwd < ${DATA} > /dev/null &
+good_pid=$!
+for i in 1 2 3 4 5; do
+	test -S $OBJ/unix-2.fwd && test -S $OBJ/unix-3.fwd && break
+	sleep 1
+done
+${SSH} -F $OBJ/ssh_config -S $CTL -Oforward \
+    -R $OBJ/unix-1.fwd:$OBJ/unix-3.fwd otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    || fail "replacement mux remote forward failed"
+$NC -U $OBJ/unix-1.fwd < /dev/null > ${COPY}
+cmp ${DATA} ${COPY} || fail "mux remote forward routed to rejected target"
+${SSH} -F $OBJ/ssh_config -S $CTL -Ocancel \
+    -R $OBJ/unix-1.fwd:$OBJ/unix-3.fwd otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    || fail "cancel replacement mux remote forward failed"
+kill $bad_pid $good_pid 2>/dev/null
+wait $bad_pid $good_pid 2>/dev/null
+rm -f ${COPY} $OBJ/unix-[123].fwd
+
 verbose "test $tid: cmd conninfo"
 conninfo=`${SSH} -F $OBJ/ssh_config -S $CTL -Oconninfo otherhost` \
      || fail "request remote forward failed"
@@ -193,6 +225,35 @@ ${SSH} -F $OBJ/ssh_config -S $CTL -Oexit otherhost >>$TEST_REGRESS_LOGFILE 2>&1 
     || fail "send exit command failed" 
 
 # Wait for master to exit
+wait $SSH_PID
+kill -0 $SSH_PID >/dev/null 2>&1 && fail "exit command failed"
+
+verbose "test $tid: rejected remote forward does not retain permission (ssh)"
+rm -f ${COPY} $OBJ/unix-[123].fwd
+touch $OBJ/unix-1.fwd
+start_mux_master -oExitOnForwardFailure=no -R $OBJ/unix-1.fwd:$OBJ/unix-2.fwd
+rm -f $OBJ/unix-1.fwd
+$NC -N -Ul $OBJ/unix-2.fwd < /dev/null > /dev/null &
+bad_pid=$!
+$NC -N -Ul $OBJ/unix-3.fwd < ${DATA} > /dev/null &
+good_pid=$!
+for i in 1 2 3 4 5; do
+	test -S $OBJ/unix-2.fwd && test -S $OBJ/unix-3.fwd && break
+	sleep 1
+done
+${SSH} -F $OBJ/ssh_config -S $CTL -Oforward \
+    -R $OBJ/unix-1.fwd:$OBJ/unix-3.fwd otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    || fail "replacement startup remote forward failed"
+$NC -U $OBJ/unix-1.fwd < /dev/null > ${COPY}
+cmp ${DATA} ${COPY} || fail "startup remote forward routed to rejected target"
+${SSH} -F $OBJ/ssh_config -S $CTL -Ocancel \
+    -R $OBJ/unix-1.fwd:$OBJ/unix-3.fwd otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    || fail "cancel replacement startup remote forward failed"
+kill $bad_pid $good_pid 2>/dev/null
+wait $bad_pid $good_pid 2>/dev/null
+rm -f ${COPY} $OBJ/unix-[123].fwd
+${SSH} -F $OBJ/ssh_config -S $CTL -Oexit otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    || fail "send exit command failed"
 wait $SSH_PID
 kill -0 $SSH_PID >/dev/null 2>&1 && fail "exit command failed"
 
@@ -243,5 +304,44 @@ wait $SLEEP_PID
 wait $SSH_PID
 [ $! != 0 ] || fail "waiting for master stop"
 kill -0 $SSH_PID >/dev/null 2>&1 && fatal "stop command failed"
+SSH_PID="" # Already gone, so don't kill in cleanup
+
+# Restart master with forwards on its command line using empty bind
+# addresses. The mux client sends "" as "*"; the master must still match.
+verbose "test $tid: cmd cancel forward from master command line"
+start_mux_master -R :$P:localhost:$PORT -L :$((P + 1)):localhost:$PORT
+sleep 1  # XXX remove once race fixed
+${SSH} -F $OBJ/ssh_config -p$P otherhost true \
+     || fail "connect to remote forwarded port failed"
+${SSH} -F $OBJ/ssh_config -p$((P + 1)) otherhost true \
+     || fail "connect to local forwarded port failed"
+${SSH} -F $OBJ/ssh_config -S $CTL -Ocancel -R :$P:localhost:$PORT otherhost \
+     || fail "cancel remote forward failed"
+${SSH} -F $OBJ/ssh_config -p$P otherhost true \
+     && fail "remote forward port still listening"
+${SSH} -F $OBJ/ssh_config -S $CTL -Ocancel -L :$((P + 1)):localhost:$PORT \
+     otherhost || fail "cancel local forward failed"
+${SSH} -F $OBJ/ssh_config -p$((P + 1)) otherhost true \
+     && fail "local forward port still listening"
+${SSH} -F $OBJ/ssh_config -S $CTL -Oexit otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    || fail "send exit command failed"
+wait $SSH_PID
+SSH_PID="" # Already gone, so don't kill in cleanup
+
+# A forwarding that the master could not set up when it started must not be
+# reported to mux clients as established.
+verbose "test $tid: forward failed at master start"
+# sshd is already listening on $PORT, so the master cannot bind it.
+start_mux_master -L127.0.0.1:$PORT:127.0.0.1:$PORT
+${SSH} -F $OBJ/ssh_config -S $CTL -Oforward \
+    -L127.0.0.1:$PORT:127.0.0.1:$PORT otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    && fail "failed local forward reported as established"
+${SSH} -F $OBJ/ssh_config -S $CTL -oExitOnForwardFailure=yes \
+    -L127.0.0.1:$PORT:127.0.0.1:$PORT otherhost true \
+    >>$TEST_REGRESS_LOGFILE 2>&1 \
+    && fail "session started despite failed local forward"
+${SSH} -F $OBJ/ssh_config -S $CTL -Oexit otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    || fail "send exit command failed"
+wait $SSH_PID
 SSH_PID="" # Already gone, so don't kill in cleanup
 

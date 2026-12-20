@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-server.c,v 1.157 2026/11/25 07:07:26 djm Exp $ */
+/* $OpenBSD: sftp-server.c,v 1.162 2026/12/18 11:09:38 djm Exp $ */
 /*
  * Copyright (c) 2000-2004 Markus Friedl.  All rights reserved.
  *
@@ -54,6 +54,9 @@ char *sftp_realpath(const char *, char *); /* sftp-realpath.c */
 /* Maximum data read that we are willing to accept */
 #define SFTP_MAX_READ_LENGTH (SFTP_MAX_MSG_LENGTH - 1024)
 
+/* Maximum amount of request or reply data we are willing to queue */
+#define SFTP_MAX_QUEUE_LENGTH (8 * SFTP_MAX_MSG_LENGTH)
+
 /* Our verbosity */
 static LogLevel log_level = SYSLOG_LEVEL_ERROR;
 
@@ -74,8 +77,53 @@ static int init_done;
 /* Disable writes */
 static int readonly;
 
+/* Allow opening files and directories on procfs (Linux only) */
+static int allow_procfs;
+
 /* Requests that are allowed/denied */
 static char *request_allowlist, *request_denylist;
+
+/* Ratelimiting of potentially noisy log messages */
+static struct log_ratelimit_ctx sftp_log_ratelimit;
+static int sftp_log_ratelimit_init_done;
+
+static void
+sftp_noisylog(const char *file, const char *func, int line,
+    int showfunc, LogLevel level, const char *suffix, const char *fmt, ...)
+    __attribute__((format(printf, 7, 8)));
+
+static void
+sftp_noisylog(const char *file, const char *func, int line,
+    int showfunc, LogLevel level, const char *suffix, const char *fmt, ...)
+{
+	va_list args;
+	u_int ndropped = 0;
+	LogLevel olevel = level;
+
+	if (level < SYSLOG_LEVEL_DEBUG1) {
+		if (!sftp_log_ratelimit_init_done) {
+			sftp_log_ratelimit_init_done = 1;
+			log_ratelimit_init(&sftp_log_ratelimit, 8, 60, 30, 2*60);
+		}
+		if (log_ratelimit(&sftp_log_ratelimit, time(NULL),
+		    NULL, &ndropped))
+			level = SYSLOG_LEVEL_DEBUG1;
+		if (ndropped != 0) {
+			do_log2(olevel, "sftp-server logging rate-limited: "
+			    "additional %u messages not logged", ndropped);
+		}
+	}
+	va_start(args, fmt);
+	sshlogv(file, func, line, showfunc, level, suffix, fmt, args);
+	va_end(args);
+}
+
+#define noisylog(level, ...) \
+	sftp_noisylog(__FILE__, __func__, __LINE__, 0, (level), \
+	    NULL, __VA_ARGS__)
+#define noisylog_f(level, ...) \
+	sftp_noisylog(__FILE__, __func__, __LINE__, 1, (level), \
+	    NULL, __VA_ARGS__)
 
 /* portable attributes, etc. */
 typedef struct Stat Stat;
@@ -317,7 +365,35 @@ enum {
 
 static Handle *handles = NULL;
 static u_int num_handles = 0;
+static u_int num_open_handles = 0;
 static int first_unused_handle = -1;
+
+/*
+ * Maximum number of handles that may be open at once, as advertised by the
+ * limits@openssh.com extension, or zero if there is no specific limit.
+ * A few descriptors are held back so that syslog (which needs one for each
+ * message) keeps working when the client holds every handle it can get.
+ */
+static uint64_t
+handle_max(void)
+{
+#if defined(HAVE_GETRLIMIT) && defined(RLIMIT_NOFILE)
+	struct rlimit rlim;
+
+	if (getrlimit(RLIMIT_NOFILE, &rlim) != -1 && rlim.rlim_cur > 5)
+		return rlim.rlim_cur - 5; /* stdio(3) + syslog + spare */
+#endif
+	return 0;
+}
+
+/* Returns non-zero if the client may not open any more handles */
+static int
+handle_limit_reached(void)
+{
+	uint64_t max = handle_max();
+
+	return max != 0 && num_open_handles >= max;
+}
 
 static void handle_unused(int i)
 {
@@ -348,6 +424,7 @@ handle_new(int use, const char *name, int fd, int flags, DIR *dirp)
 	handles[i].flags = flags;
 	handles[i].name = xstrdup(name);
 	handles[i].bytes_read = handles[i].bytes_write = 0;
+	num_open_handles++;
 
 	return i;
 }
@@ -455,10 +532,12 @@ handle_close(int handle)
 		ret = close(handles[handle].fd);
 		free(handles[handle].name);
 		handle_unused(handle);
+		num_open_handles--;
 	} else if (handle_is_ok(handle, HANDLE_DIR)) {
 		ret = closedir(handles[handle].dirp);
 		free(handles[handle].name);
 		handle_unused(handle);
+		num_open_handles--;
 	} else {
 		errno = ENOENT;
 	}
@@ -753,10 +832,17 @@ process_open(uint32_t id)
 	    (flags & (O_CREAT|O_TRUNC)) != 0)) {
 		verbose("Refusing open request in read-only mode");
 		status = SSH2_FX_PERMISSION_DENIED;
+	} else if (handle_limit_reached()) {
+		verbose("Refusing open request: too many open handles");
+		status = SSH2_FX_FAILURE;
 	} else {
 		fd = open(name, flags, mode);
 		if (fd == -1) {
 			status = errno_to_portable(errno);
+		} else if (!allow_procfs && platform_fd_is_procfs(fd)) {
+			verbose("Refusing open request on procfs");
+			close(fd);
+			status = SSH2_FX_PERMISSION_DENIED;
 		} else {
 			handle = handle_new(HANDLE_FILE, name, fd, flags, NULL);
 			if (handle < 0) {
@@ -817,8 +903,8 @@ process_read(uint32_t id)
 	}
 	if (lseek(fd, off, SEEK_SET) == -1) {
 		status = errno_to_portable(errno);
-		error_f("seek \"%.100s\": %s", handle_to_name(handle),
-		    strerror(errno));
+		noisylog_f(SYSLOG_LEVEL_ERROR, "seek \"%.100s\": %s",
+		    handle_to_name(handle), strerror(errno));
 		goto out;
 	}
 	if (len == 0) {
@@ -826,8 +912,8 @@ process_read(uint32_t id)
 		ret = 0;
 	} else if ((ret = read(fd, buf, len)) == -1) {
 		status = errno_to_portable(errno);
-		error_f("read \"%.100s\": %s", handle_to_name(handle),
-		    strerror(errno));
+		noisylog_f(SYSLOG_LEVEL_ERROR, "read \"%.100s\": %s",
+		    handle_to_name(handle), strerror(errno));
 		goto out;
 	} else if (ret == 0) {
 		status = SSH2_FX_EOF;
@@ -865,14 +951,15 @@ process_write(uint32_t id)
 		if (!(handle_to_flags(handle) & O_APPEND) &&
 		    lseek(fd, off, SEEK_SET) == -1) {
 			status = errno_to_portable(errno);
-			error_f("seek \"%.100s\": %s", handle_to_name(handle),
-			    strerror(errno));
+			noisylog_f(SYSLOG_LEVEL_ERROR, "seek \"%.100s\": %s",
+			    handle_to_name(handle), strerror(errno));
 		} else {
 /* XXX ATOMICIO ? */
 			ret = write(fd, data, len);
 			if (ret == -1) {
 				status = errno_to_portable(errno);
-				error_f("write \"%.100s\": %s",
+				noisylog_f(SYSLOG_LEVEL_ERROR,
+				    "write \"%.100s\": %s",
 				    handle_to_name(handle), strerror(errno));
 			} else if ((size_t)ret == len) {
 				status = SSH2_FX_OK;
@@ -1099,9 +1186,17 @@ process_opendir(uint32_t id)
 
 	debug3("request %u: opendir", id);
 	logit("opendir \"%s\"", path);
-	dirp = opendir(path);
-	if (dirp == NULL) {
+	if (handle_limit_reached()) {
+		verbose("Refusing opendir request: too many open handles");
+		status = SSH2_FX_FAILURE;
+	} else if ((dirp = opendir(path)) == NULL) {
 		status = errno_to_portable(errno);
+#ifdef HAVE_DIRFD
+	} else if (!allow_procfs && platform_fd_is_procfs(dirfd(dirp))) {
+		verbose("Refusing opendir request on procfs");
+		closedir(dirp);
+		status = SSH2_FX_PERMISSION_DENIED;
+#endif
 	} else {
 		handle = handle_new(HANDLE_DIR, path, 0, 0, dirp);
 		if (handle < 0) {
@@ -1511,17 +1606,8 @@ process_extended_limits(uint32_t id)
 {
 	struct sshbuf *msg;
 	int r;
-	uint64_t nfiles = 0;
-#if defined(HAVE_GETRLIMIT) && defined(RLIMIT_NOFILE)
-	struct rlimit rlim;
-#endif
 
 	debug("request %u: limits", id);
-
-#if defined(HAVE_GETRLIMIT) && defined(RLIMIT_NOFILE)
-	if (getrlimit(RLIMIT_NOFILE, &rlim) != -1 && rlim.rlim_cur > 5)
-		nfiles = rlim.rlim_cur - 5; /* stdio(3) + syslog + spare */
-#endif
 
 	if ((msg = sshbuf_new()) == NULL)
 		fatal_f("sshbuf_new failed");
@@ -1534,7 +1620,7 @@ process_extended_limits(uint32_t id)
 	    /* max-write-length */
 	    (r = sshbuf_put_u64(msg, SFTP_MAX_MSG_LENGTH - 1024)) != 0 ||
 	    /* max-open-handles */
-	    (r = sshbuf_put_u64(msg, nfiles)) != 0)
+	    (r = sshbuf_put_u64(msg, handle_max())) != 0)
 		fatal_fr(r, "compose");
 	send_msg(msg);
 	sshbuf_free(msg);
@@ -1573,7 +1659,7 @@ process_extended_expand(uint32_t id)
 			free(npath);
 		} else {
 			/* ~user expansions */
-			if (tilde_expand(path, pw->pw_uid, &npath) != 0) {
+			if (tilde_expand(path, pw->pw_uid, 1, &npath) != 0) {
 				send_status_errmsg(id,
 				    errno_to_portable(ENOENT), "no such user");
 				goto out;
@@ -1634,18 +1720,20 @@ process_extended_copy_data(uint32_t id)
 	read_fd = handle_to_fd(read_handle);
 	write_fd = handle_to_fd(write_handle);
 	if (read_fd < 0 || write_fd < 0) {
-		error_f("bad read or write fd");
+		noisylog_f(SYSLOG_LEVEL_ERROR, "bad read or write fd");
 		status = errno_to_portable(EBADF);
 		goto out;
 	}
 	if (fstat(read_fd, &st_read) != 0) {
 		status = errno_to_portable(errno);
-		error_f("fstat read_fd failed: %s", strerror(errno));
+		noisylog_f(SYSLOG_LEVEL_ERROR, "fstat read_fd failed: %s",
+		    strerror(errno));
 		goto out;
 	}
 	if (fstat(write_fd, &st_write) != 0) {
 		status = errno_to_portable(errno);
-		error_f("fstat write_fd failed: %s", strerror(errno));
+		noisylog_f(SYSLOG_LEVEL_ERROR, "fstat write_fd failed: %s",
+		    strerror(errno));
 		goto out;
 	}
 	if (read_handle == write_handle ||
@@ -1653,8 +1741,9 @@ process_extended_copy_data(uint32_t id)
 	    (st_read.st_dev != 0 && st_read.st_ino != 0 &&
 	    st_read.st_dev == st_write.st_dev &&
 	    st_read.st_ino == st_write.st_ino)) {
-		error_f("refusing to read/write same file: "
-		    "read \"%s\" dev %lu ino %lu, write \"%s\" dev %lu ino %lu",
+		noisylog_f(SYSLOG_LEVEL_ERROR, "refusing to read/write same file: "
+		    "read \"%.100s\" dev %lu ino %lu, "
+		    "write \"%.100s\" dev %lu ino %lu",
 		    handle_to_name(read_handle),
 		    (u_long)st_read.st_dev, (u_long)st_read.st_ino,
 		    handle_to_name(write_handle),
@@ -1665,18 +1754,19 @@ process_extended_copy_data(uint32_t id)
 
 	if (lseek(read_fd, read_off, SEEK_SET) < 0) {
 		status = errno_to_portable(errno);
-		error_f("read_seek failed");
+		noisylog_f(SYSLOG_LEVEL_ERROR, "read_seek failed");
 		goto out;
 	}
 
 	if ((handle_to_flags(write_handle) & O_APPEND) == 0 &&
 	    lseek(write_fd, write_off, SEEK_SET) < 0) {
 		status = errno_to_portable(errno);
-		error_f("write_seek failed");
+		noisylog_f(SYSLOG_LEVEL_ERROR, "write_seek failed");
 		goto out;
 	}
 
 	/* Process the request in chunks. */
+	status = SSH2_FX_OK;
 	while (read_len > 0 || copy_until_eof) {
 		len = MINIMUM(sizeof(buf), read_len);
 		read_len -= len;
@@ -1687,7 +1777,8 @@ process_extended_copy_data(uint32_t id)
 			break;
 		} else if (ret == 0) {
 			status = errno_to_portable(errno);
-			error_f("read failed: %s", strerror(errno));
+			noisylog_f(SYSLOG_LEVEL_ERROR, "read failed: %s",
+			    strerror(errno));
 			break;
 		}
 		len = ret;
@@ -1696,16 +1787,14 @@ process_extended_copy_data(uint32_t id)
 		ret = atomicio(vwrite, write_fd, buf, len);
 		if (ret != len) {
 			status = errno_to_portable(errno);
-			error("%s: write failed: %llu != %llu: %s", __func__,
+			noisylog_f(SYSLOG_LEVEL_ERROR,
+			    "write failed: %llu != %llu: %s",
 			    (unsigned long long)ret, (unsigned long long)len,
 			    strerror(errno));
 			break;
 		}
 		handle_update_write(write_handle, len);
 	}
-
-	if (read_len == 0)
-		status = SSH2_FX_OK;
 
  out:
 	send_status(id, status);
@@ -1803,7 +1892,8 @@ process_extended(uint32_t id)
 	if ((r = sshbuf_get_cstring(iqueue, &request, NULL)) != 0)
 		fatal_fr(r, "parse");
 	if ((exthand = extended_handler_byname(request)) == NULL) {
-		error("Unknown extended request \"%.100s\"", request);
+		noisylog(SYSLOG_LEVEL_ERROR,
+		    "Unknown extended request \"%.100s\"", request);
 		send_status(id, SSH2_FX_OP_UNSUPPORTED);	/* MUST */
 	} else {
 		if (!request_permitted(exthand))
@@ -1875,7 +1965,8 @@ process(void)
 			}
 		}
 		if (handlers[i].handler == NULL) {
-			error("Unknown message %u", type);
+			noisylog(SYSLOG_LEVEL_ERROR,
+			    "Unknown message %u", type);
 			send_status(id, SSH2_FX_OP_UNSUPPORTED);
 		}
 	}
@@ -1914,7 +2005,7 @@ sftp_server_usage(void)
 
 	fprintf(stderr,
 	    "usage: %s [-ehR] [-d start_directory] [-f log_facility] "
-	    "[-l log_level]\n\t[-P denied_requests] "
+	    "[-l log_level]\n\t[-O option] [-P denied_requests] "
 	    "[-p allowed_requests] [-u umask]\n"
 	    "       %s -Q protocol_feature\n",
 	    __progname, __progname);
@@ -1939,7 +2030,7 @@ sftp_server_main(int argc, char **argv, struct passwd *user_pw)
 	pw = pwcopy(user_pw);
 
 	while (!skipargs && (ch = getopt(argc, argv,
-	    "d:f:l:P:p:Q:u:cehR")) != -1) {
+	    "d:f:l:O:P:p:Q:u:cehR")) != -1) {
 		switch (ch) {
 		case 'Q':
 			if (strcasecmp(optarg, "requests") != 0) {
@@ -1982,6 +2073,15 @@ sftp_server_main(int argc, char **argv, struct passwd *user_pw)
 			homedir = percent_expand(cp, "d", user_pw->pw_dir,
 			    "u", user_pw->pw_name, "U", uidstr, (char *)NULL);
 			free(cp);
+			break;
+		case 'O':
+#ifdef LINUX_NO_PROCFS
+			if (strcmp(optarg, "allow-procfs") == 0) {
+				allow_procfs = 1;
+				break;
+			}
+#endif
+			fatal("Unknown -O option");
 			break;
 		case 'p':
 			if (request_allowlist != NULL)
@@ -2046,6 +2146,15 @@ sftp_server_main(int argc, char **argv, struct passwd *user_pw)
 		fatal_f("sshbuf_new failed");
 	if ((oqueue = sshbuf_new()) == NULL)
 		fatal_f("sshbuf_new failed");
+	/*
+	 * Limit the queues so that the backpressure applied by the loop
+	 * below kicks in after a few messages rather than at the sshbuf
+	 * maximum; a client that stops reading its replies must not be
+	 * able to make us buffer an unbounded amount of data.
+	 */
+	if ((r = sshbuf_set_max_size(iqueue, SFTP_MAX_QUEUE_LENGTH)) != 0 ||
+	    (r = sshbuf_set_max_size(oqueue, SFTP_MAX_QUEUE_LENGTH)) != 0)
+		fatal_fr(r, "sshbuf_set_max_size");
 
 	if (homedir != NULL) {
 		if (chdir(homedir) != 0) {
@@ -2102,7 +2211,7 @@ sftp_server_main(int argc, char **argv, struct passwd *user_pw)
 				fatal_fr(r, "sshbuf_put");
 		}
 		/* send oqueue to stdout */
-		if (pfd[1].revents & (POLLOUT|POLLHUP)) {
+		if (pfd[1].revents & (POLLOUT|POLLHUP|POLLERR)) {
 			len = write(out, sshbuf_ptr(oqueue), olen);
 			if (len == 0 || (len == -1 && errno == EPIPE)) {
 				debug("write eof");

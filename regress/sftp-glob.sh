@@ -1,4 +1,4 @@
-#	$OpenBSD: sftp-glob.sh,v 1.4 2009/08/13 01:11:55 djm Exp $
+#	$OpenBSD: sftp-glob.sh,v 1.5 2026/12/12 11:47:03 djm Exp $
 #	Placed in the Public Domain.
 
 tid="sftp glob"
@@ -48,11 +48,17 @@ SLASH="${DIR}/g-sl\\ash"
 ESLASH="${DIR}/g-slash\\"
 QSLASH="${DIR}/g-qs\\\""
 SPACE="${DIR}/g-q space"
+BRACE="${DIR}/g-br{a,b}"
+BRACEA="${DIR}/g-bra"
+BRACEDIR="${BASE}/br{a,b}"
 
 rm -rf ${BASE}
 mkdir -p ${DIR}
 touch "${DATA}" "${GLOB1}" "${GLOB2}" "${QUOTE}" "${SPACE}"
 test "x$nobs" = "x" && touch "${QSLASH}" "${ESLASH}" "${SLASH}"
+touch "${BRACE}" "${BRACEA}"
+mkdir -p "${BRACEDIR}"
+touch "${BRACEDIR}/g-cwd"
 
 #       target                   message                expected     unexpected
 sftp_ls "${DIR}/fil*"            "file glob"            "${DATA}"    ""
@@ -70,6 +76,17 @@ sftp_ls "${DIR}/g-slash\\\\"     "escaped slash at EOL" "g-slash\\"  "" "$nobs"
 sftp_ls "'${DIR}/g-slash\\\\'"   "quoted slash at EOL"  "g-slash\\"  "" "$nobs"
 sftp_ls "${DIR}/g-qs\\\\\\\""    "escaped slash+quote"  "g-qs\\\""   "" "$nobs"
 sftp_ls "'${DIR}/g-qs\\\\\"'"    "quoted slash+quote"   "g-qs\\\""   "" "$nobs"
-
+sftp_ls "${DIR}/g-br{a,b}"       "brace glob"           "g-bra"      "g-br{a,b}"
+sftp_ls "'${DIR}/g-br{a,b}'"     "quoted brace"         "g-br{a,b}"  "g-bra"
+sftp_ls "${DIR}/g-br\\{a,b\\}"   "escaped brace"        "g-br{a,b}"  "g-bra"
+ 
+# Braces in the remote working directory must not be expanded either.
+verbose "$tid: brace in cwd"
+printf "cd \"%s\"\nls -l g-cwd\n" "${BRACEDIR}" | \
+	${SFTP} -b - -D ${SFTPSERVER} 2>/dev/null | \
+	grep -v "^sftp>" > ${RESULTS}
+fgrep "g-cwd" ${RESULTS} >/dev/null 2>&1 || \
+	fail "g-cwd missing from brace in cwd results"
+rm -f ${RESULTS}
 rm -rf ${BASE}
 

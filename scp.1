@@ -8,9 +8,9 @@
 .\"
 .\" Created: Sun May  7 00:14:37 1995 ylo
 .\"
-.\" $OpenBSD: scp.1,v 1.116 2026/09/03 16:02:45 job Exp $
+.\" $OpenBSD: scp.1,v 1.118 2026/12/13 09:53:17 djm Exp $
 .\"
-.Dd $Mdocdate: September 3 2026 $
+.Dd $Mdocdate: December 13 2026 $
 .Dt SCP 1
 .Os
 .Sh NAME
@@ -336,6 +336,14 @@ By default a 32KB buffer is used.
 .El
 .Sh EXIT STATUS
 .Ex -std scp
+.Sh ENVIRONMENT
+.Bl -tag -width Ds
+.It Ev SSH_SCP_LEGACY_DISABLE
+Disables the use of the original SCP/RCP protocol.
+If this environment variable is set then
+.Nm
+will print an error message and exit if the original protocol is requested.
+.El
 .Sh SEE ALSO
 .Xr sftp 1 ,
 .Xr ssh 1 ,

@@ -1,4 +1,4 @@
-/* $OpenBSD: gss-serv.c,v 1.41 2026/10/30 04:52:11 djm Exp $ */
+/* $OpenBSD: gss-serv.c,v 1.42 2026/12/14 01:52:38 djm Exp $ */
 
 /*
  * Copyright (c) 2001-2003 Simon Wilkinson. All rights reserved.
@@ -279,7 +279,7 @@ ssh_gssapi_getclient(Gssctxt *ctx, ssh_gssapi_client *client)
 {
 	int i = 0;
 
-	gss_buffer_desc ename;
+	gss_buffer_desc ename = GSS_C_EMPTY_BUFFER;
 
 	client->userok = 0;
 	client->mech = NULL;
@@ -309,8 +309,11 @@ ssh_gssapi_getclient(Gssctxt *ctx, ssh_gssapi_client *client)
 
 	if ((ctx->major = ssh_gssapi_parse_ename(ctx,&ename,
 	    &client->exportedname))) {
+		gss_release_buffer(&ctx->minor, &ename);
 		return (ctx->major);
 	}
+
+	gss_release_buffer(&ctx->minor, &ename);
 
 	/* We can't copy this structure, so we just move the pointer to it */
 	client->creds = ctx->client_creds;

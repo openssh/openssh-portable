@@ -33,8 +33,8 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.\" $OpenBSD: sshd_config.5,v 1.413 2026/11/24 09:27:00 dtucker Exp $
-.Dd $Mdocdate: November 24 2026 $
+.\" $OpenBSD: sshd_config.5,v 1.423 2026/12/20 09:13:19 djm Exp $
+.Dd $Mdocdate: December 20 2026 $
 .Dt SSHD_CONFIG 5
 .Os
 .Sh NAME
@@ -111,6 +111,11 @@ directly in it.
 Relative user-specific directory paths will be created relative to the user's
 .Pf $ Ev HOME
 directory.
+User-specific directories outside the user's home directory must not be
+modifiable by other users: the directory and each of its parent directories
+must be owned by the user or root and must not be group or world-writable
+unless they have the sticky bit set.
+Agent forwarding will be refused otherwise.
 .Pp
 Shared directories may be specified by prefixing an absolute path name with
 .Cm shared:\& .
@@ -416,9 +421,12 @@ The default is:
 ssh-ed25519,ecdsa-sha2-nistp256,
 ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,
 sk-ssh-ed25519@openssh.com,
+sk-ecdsa-sha2-nistp384@openssh.com,
 sk-ecdsa-sha2-nistp256@openssh.com,
+webauthn-sk-ecdsa-sha2-nistp384@openssh.com,
+webauthn-sk-ecdsa-sha2-nistp256@openssh.com,
 rsa-sha2-512,rsa-sha2-256,
-ssh-mldsa44-ed25519
+ssh-mldsa44-ed25519,ssh-mldsa87-p384
 .Ed
 .Pp
 If the specified list begins with a
@@ -821,23 +829,32 @@ character, then the specified signature algorithms will be placed at
 the head of the default set.
 The default for this option is:
 .Bd -literal -offset 3n
-ssh-ed25519-cert-v01@openssh.com,
-ecdsa-sha2-nistp256-cert-v01@openssh.com,
+ssh-mldsa44-ed25519-cert,
+ssh-mldsa87-p384-cert,
 ecdsa-sha2-nistp384-cert-v01@openssh.com,
 ecdsa-sha2-nistp521-cert-v01@openssh.com,
+ssh-ed25519-cert-v01@openssh.com,
+ecdsa-sha2-nistp256-cert-v01@openssh.com,
+sk-ecdsa-sha2-nistp384-cert-v01@openssh.com,
+webauthn-sk-ecdsa-sha2-nistp384-cert-v01@openssh.com,
 sk-ssh-ed25519-cert-v01@openssh.com,
 sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,
 webauthn-sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,
 rsa-sha2-512-cert-v01@openssh.com,
 rsa-sha2-256-cert-v01@openssh.com,
-ssh-mldsa44-ed25519-cert,
+ssh-mldsa44-ed25519,
+ssh-mldsa87-p384,
+ecdsa-sha2-nistp384,
+ecdsa-sha2-nistp521,
 ssh-ed25519,
-ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,
+ecdsa-sha2-nistp256,
+sk-ecdsa-sha2-nistp384@openssh.com,
+webauthn-sk-ecdsa-sha2-nistp384@openssh.com,
 sk-ssh-ed25519@openssh.com,
 sk-ecdsa-sha2-nistp256@openssh.com,
 webauthn-sk-ecdsa-sha2-nistp256@openssh.com,
-rsa-sha2-512,rsa-sha2-256,
-ssh-mldsa44-ed25519
+rsa-sha2-512,
+rsa-sha2-256
 .Ed
 .Pp
 The list of available signature algorithms may also be obtained using
@@ -849,6 +866,13 @@ with successful public key client host authentication is allowed
 (host-based authentication).
 The default is
 .Cm no .
+When using host-based authentication, configure the client system's
+resolver to prefer
+.Pa /etc/hosts
+to DNS for reverse lookups.
+List the client's hostname in
+.Pa /etc/hosts
+for each local interface address that SSH may use as a source address.
 .It Cm HostbasedUsesNameFromPacketOnly
 Specifies whether or not the server will attempt to perform a reverse
 name lookup when matching the name in the
@@ -881,6 +905,7 @@ The defaults are
 .Pa /etc/ssh/ssh_host_ecdsa_key ,
 .Pa /etc/ssh/ssh_host_ed25519_key ,
 .Pa /etc/ssh/ssh_host_mldsa44_ed25519_key ,
+.Pa /etc/ssh/ssh_host_mldsa87_p384_key ,
 and
 .Pa /etc/ssh/ssh_host_rsa_key .
 .Pp
@@ -910,23 +935,32 @@ Specifies the host key signature algorithms
 that the server offers.
 The default for this option is:
 .Bd -literal -offset 3n
-ssh-ed25519-cert-v01@openssh.com,
-ecdsa-sha2-nistp256-cert-v01@openssh.com,
+ssh-mldsa44-ed25519-cert,
+ssh-mldsa87-p384-cert,
 ecdsa-sha2-nistp384-cert-v01@openssh.com,
 ecdsa-sha2-nistp521-cert-v01@openssh.com,
+ssh-ed25519-cert-v01@openssh.com,
+ecdsa-sha2-nistp256-cert-v01@openssh.com,
+sk-ecdsa-sha2-nistp384-cert-v01@openssh.com,
+webauthn-sk-ecdsa-sha2-nistp384-cert-v01@openssh.com,
 sk-ssh-ed25519-cert-v01@openssh.com,
 sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,
 webauthn-sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,
 rsa-sha2-512-cert-v01@openssh.com,
 rsa-sha2-256-cert-v01@openssh.com,
-ssh-mldsa44-ed25519-cert,
+ssh-mldsa44-ed25519,
+ssh-mldsa87-p384,
+ecdsa-sha2-nistp384,
+ecdsa-sha2-nistp521,
 ssh-ed25519,
-ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,
+ecdsa-sha2-nistp256,
+sk-ecdsa-sha2-nistp384@openssh.com,
+webauthn-sk-ecdsa-sha2-nistp384@openssh.com,
 sk-ssh-ed25519@openssh.com,
 sk-ecdsa-sha2-nistp256@openssh.com,
 webauthn-sk-ecdsa-sha2-nistp256@openssh.com,
-rsa-sha2-512,rsa-sha2-256,
-ssh-mldsa44-ed25519
+rsa-sha2-512,
+rsa-sha2-256
 .Ed
 .Pp
 The list of available signature algorithms may also be obtained using
@@ -1122,8 +1156,9 @@ The default is:
 .Bd -literal -offset indent
 mlkem768x25519-sha256,
 sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,
+ecdh-sha2-nistp384,ecdh-sha2-nistp521,
 curve25519-sha256,curve25519-sha256@libssh.org,
-ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521
+ecdh-sha2-nistp256
 .Ed
 .Pp
 The list of supported key exchange algorithms may also be obtained using
@@ -1490,13 +1525,23 @@ An argument of
 can be used to prohibit all listen requests.
 The host name may contain wildcards as described in the PATTERNS section in
 .Xr ssh_config 5 .
+Patterns that can only match addresses, i.e. those containing a colon
+or consisting solely of digits, dots and wildcards with at least one
+digit and one dot (such as 192.0.2.*), are only ever compared against
+numeric addresses and never against requested host names.
 The wildcard
 .Sq *
 can also be used in place of a port number to allow all ports.
 By default all port forwarding listen requests are permitted.
 Note that the
 .Cm GatewayPorts
-option may further restrict which addresses may be listened on.
+option may further restrict which addresses may be listened on:
+if
+.Cm GatewayPorts
+is set to
+.Cm yes
+then the listener is bound to the wildcard address and the request is
+refused unless the wildcard address is permitted.
 Note also that
 .Xr ssh 1
 will request a listen host of
@@ -1784,23 +1829,32 @@ character, then the specified algorithms will be placed at the head of the
 default set.
 The default for this option is:
 .Bd -literal -offset 3n
-ssh-ed25519-cert-v01@openssh.com,
-ecdsa-sha2-nistp256-cert-v01@openssh.com,
+ssh-mldsa44-ed25519-cert,
+ssh-mldsa87-p384-cert,
 ecdsa-sha2-nistp384-cert-v01@openssh.com,
 ecdsa-sha2-nistp521-cert-v01@openssh.com,
+ssh-ed25519-cert-v01@openssh.com,
+ecdsa-sha2-nistp256-cert-v01@openssh.com,
+sk-ecdsa-sha2-nistp384-cert-v01@openssh.com,
+webauthn-sk-ecdsa-sha2-nistp384-cert-v01@openssh.com,
 sk-ssh-ed25519-cert-v01@openssh.com,
 sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,
 webauthn-sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,
 rsa-sha2-512-cert-v01@openssh.com,
 rsa-sha2-256-cert-v01@openssh.com,
-ssh-mldsa44-ed25519-cert,
+ssh-mldsa44-ed25519,
+ssh-mldsa87-p384,
+ecdsa-sha2-nistp384,
+ecdsa-sha2-nistp521,
 ssh-ed25519,
-ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,
+ecdsa-sha2-nistp256,
+sk-ecdsa-sha2-nistp384@openssh.com,
+webauthn-sk-ecdsa-sha2-nistp384@openssh.com,
 sk-ssh-ed25519@openssh.com,
 sk-ecdsa-sha2-nistp256@openssh.com,
 webauthn-sk-ecdsa-sha2-nistp256@openssh.com,
-rsa-sha2-512,rsa-sha2-256,
-ssh-mldsa44-ed25519
+rsa-sha2-512,
+rsa-sha2-256
 .Ed
 .Pp
 The list of available signature algorithms may also be obtained using
@@ -1819,7 +1873,8 @@ The
 .Cm touch-required
 option causes public key authentication using a FIDO authenticator algorithm
 (i.e.\&
-.Cm ecdsa-sk
+.Cm ecdsa-sk ,
+.Cm ecdsa384-sk
 or
 .Cm ed25519-sk )
 to always require the signature to attest that a physically present user
@@ -2121,6 +2176,11 @@ and
 .Cm Match
 .Cm Host
 directives.
+.Pp
+Resolved host names are never compared against patterns that can only
+match addresses, i.e. those containing a colon or slash, or consisting
+solely of digits, dots and wildcards with at least one digit and one
+dot (such as 192.0.2.*).
 .It Cm UsePAM
 Enables the Pluggable Authentication Module interface.
 If set to

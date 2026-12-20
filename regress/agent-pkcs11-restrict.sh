@@ -1,4 +1,4 @@
-#	$OpenBSD: agent-pkcs11-restrict.sh,v 1.3 2025/07/26 01:53:31 djm Exp $
+#	$OpenBSD: agent-pkcs11-restrict.sh,v 1.4 2026/12/17 23:56:26 djm Exp $
 #	Placed in the Public Domain.
 
 tid="pkcs11 agent constraint test"
@@ -27,7 +27,15 @@ key_for() {
 	export K
 }
 
+TEST_SSH_PKCS11_COPY="${SSH_SOFTHSM_DIR}/libsofthsm2-copy.so"
+cp "${TEST_SSH_PKCS11}" "${TEST_SSH_PKCS11_COPY}" ||
+	fatal "copy ${TEST_SSH_PKCS11} failed"
+chmod 0755 "${TEST_SSH_PKCS11_COPY}"
+TEST_SSH_PKCS11_COPY=`realpath "$TEST_SSH_PKCS11_COPY"`
+_orig_pkcs11="${TEST_SSH_PKCS11}"
+TEST_SSH_PKCS11="${_orig_pkcs11},${TEST_SSH_PKCS11_COPY}"
 start_ssh_agent
+TEST_SSH_PKCS11="${_orig_pkcs11}"
 
 # XXX a lot of this is a copy of agent-restrict.sh, but I couldn't see a nice
 # way to factor it out -djm
@@ -175,4 +183,84 @@ echo NONE >> $OBJ/expect_a
 ${SSH} -AF $OBJ/ssh_proxy -oIdentityFile=$AK \
     host_a whatever > $OBJ/ssh_output || fatal "test ssh $h failed"
 cmp $OBJ/expect_a $OBJ/ssh_output || fatal "unexpected output"
+
+# Restore host_a sshd_proxy config after multihop test.
+cp $OBJ/sshd_proxy_host_a.bak $OBJ/sshd_proxy_host_a
+RSA_KEY="${SSH_SOFTHSM_DIR}/RSA"
+RSA_PUB="${SSH_SOFTHSM_DIR}/RSA.pub"
+EC_PUB="${SSH_SOFTHSM_DIR}/EC.pub"
+
+verbose "update constraints on existing file key via pkcs11"
+$SSHADD -qD >/dev/null || fatal "clear agent failed"
+$SSHADD -q "${RSA_KEY}" || fatal "add file key failed"
+${SSH} -F $OBJ/ssh_proxy -oIdentityFile="${RSA_PUB}" \
+    host_a true > $OBJ/ssh_output || fatal "unrestricted file key failed"
+p11_ssh_add -q -h host_x -s ${TEST_SSH_PKCS11} -H $OBJ/known_hosts ||
+	fatal "failed to add restricted pkcs11 keys over file key"
+${SSH} -F $OBJ/ssh_proxy -oIdentityFile="${RSA_PUB}" \
+    host_a true > $OBJ/ssh_output &&
+	fatal "updated file->pkcs11 key succeeded for disallowed host"
+${SSH} -F $OBJ/ssh_proxy -oIdentityFile="${EC_PUB}" \
+    host_b true > $OBJ/ssh_output &&
+	fatal "restricted pkcs11 EC key succeeded for disallowed host"
+p11_ssh_add -e ${TEST_SSH_PKCS11} >/dev/null 2>&1 ||
+	fatal "failed to remove pkcs11 provider"
+$SSHADD -ql >/dev/null 2>&1 &&
+	fatal "keys still present after removing pkcs11 provider"
+
+verbose "overwrite pkcs11 key with file key"
+$SSHADD -qD >/dev/null || fatal "clear agent failed"
+p11_ssh_add -q -h host_x -s ${TEST_SSH_PKCS11} -H $OBJ/known_hosts ||
+	fatal "failed to add restricted pkcs11 keys"
+$SSHADD -q -h host_a -H $OBJ/known_hosts "${RSA_KEY}" ||
+	fatal "failed to overwrite pkcs11 key with file key"
+p11_ssh_add -e ${TEST_SSH_PKCS11} >/dev/null 2>&1 ||
+	fatal "failed to remove pkcs11 provider"
+${SSH} -F $OBJ/ssh_proxy -oIdentityFile="${RSA_PUB}" \
+    host_a true > $OBJ/ssh_output ||
+	fatal "overwritten file key missing after pkcs11 remove"
+${SSH} -F $OBJ/ssh_proxy -oIdentityFile="${EC_PUB}" \
+    host_b true > $OBJ/ssh_output &&
+	fatal "removed pkcs11 EC key still usable"
+
+verbose "update constraints via second pkcs11 provider path"
+$SSHADD -qD >/dev/null || fatal "clear agent failed"
+p11_ssh_add -qs ${TEST_SSH_PKCS11} ||
+	fatal "failed to add unrestricted pkcs11 keys"
+p11_ssh_add -q -h host_a -s ${TEST_SSH_PKCS11_COPY} -H $OBJ/known_hosts ||
+	fatal "failed to update keys via second pkcs11 provider"
+${SSH} -F $OBJ/ssh_proxy -oIdentityFile="${RSA_PUB}" \
+    host_a true > $OBJ/ssh_output ||
+	fatal "updated key failed for allowed host_a"
+${SSH} -F $OBJ/ssh_proxy -oIdentityFile="${EC_PUB}" \
+    host_b true > $OBJ/ssh_output &&
+	fatal "updated key succeeded for disallowed host_b"
+p11_ssh_add -e ${TEST_SSH_PKCS11} >/dev/null 2>&1 ||
+	fatal "failed to remove first pkcs11 provider"
+${SSH} -F $OBJ/ssh_proxy -oIdentityFile="${RSA_PUB}" \
+    host_a true > $OBJ/ssh_output ||
+	fatal "key failed after removing superseded first provider"
+${SSH} -F $OBJ/ssh_proxy -oIdentityFile="${EC_PUB}" \
+    host_b true > $OBJ/ssh_output &&
+	fatal "key succeeded for disallowed host_b after removing first provider"
+p11_ssh_add -e ${TEST_SSH_PKCS11_COPY} >/dev/null 2>&1 ||
+	fatal "failed to remove second pkcs11 provider"
+$SSHADD -ql >/dev/null 2>&1
+r=$?
+if [ $r -ne 1 ]; then
+	fatal "ssh-add -l expected exit 1 after removing both providers (got $r)"
+fi
+
+verbose "re-adding same pkcs11 provider path fails cleanly"
+$SSHADD -qD >/dev/null || fatal "clear agent failed"
+p11_ssh_add -q -h host_a -s ${TEST_SSH_PKCS11} -H $OBJ/known_hosts ||
+	fatal "failed to add pkcs11 keys"
+p11_ssh_add -qs ${TEST_SSH_PKCS11} 2>/dev/null &&
+	fatal "duplicate pkcs11 provider add succeeded"
+${SSH} -F $OBJ/ssh_proxy -oIdentityFile="${RSA_PUB}" \
+    host_a true > $OBJ/ssh_output ||
+	fatal "existing key failed after rejected duplicate provider add"
+${SSH} -F $OBJ/ssh_proxy -oIdentityFile="${EC_PUB}" \
+    host_b true > $OBJ/ssh_output &&
+	fatal "existing key constraint bypassed after duplicate provider add"
 

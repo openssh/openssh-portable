@@ -1,4 +1,4 @@
-/* $OpenBSD: clientloop.c,v 1.430 2026/11/25 08:26:59 djm Exp $ */
+/* $OpenBSD: clientloop.c,v 1.443 2026/12/20 02:20:10 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -100,6 +100,7 @@
 #include "match.h"
 #include "ssherr.h"
 #include "hostfile.h"
+#include "addr.h"
 
 /* Permitted RSA signature algorithms for UpdateHostkeys proofs */
 #define HOSTKEY_PROOF_RSA_ALGS	"rsa-sha2-512,rsa-sha2-256"
@@ -354,9 +355,14 @@ client_x11_get_proto(struct ssh *ssh, const char *display,
 			}
 
 			if (timeout == 0) {
-				/* auth doesn't time out */
+				/*
+				 * auth doesn't time out. This must be requested
+				 * explicitly: without a "timeout" argument,
+				 * xauth(1) asks for a cookie that the X server
+				 * purges after 60s of disuse.
+				 */
 				xasprintf(&cmd, "%s -f %s generate %s %s "
-				    "untrusted 2>%s",
+				    "untrusted timeout 0 2>%s",
 				    xauth_path, xauthfile, display,
 				    SSH_X11_PROTO, _PATH_DEVNULL);
 			} else {
@@ -815,13 +821,18 @@ client_process_net_input(struct ssh *ssh)
 	if (r == SSH_ERR_SYSTEM_ERROR) {
 		if (errno == EAGAIN || errno == EINTR || errno == EWOULDBLOCK)
 			return;
-		if (errno == EPIPE) {
-			quit_message("Connection to %s closed by remote host.",
-			    host);
-			return;
-		}
 	}
-	quit_message("Read from remote host %s: %s", host, ssh_err(r));
+	if (r == SSH_ERR_SYSTEM_ERROR && errno == EPIPE)
+		quit_message("Connection to %s closed by remote host.", host);
+	else
+		quit_message("Read from remote host %s: %s", host, ssh_err(r));
+	/*
+	 * The server may send the exit-status ahead of the remainder of the
+	 * session's output, so don't report it if the connection was lost
+	 * before the session completed.
+	 */
+	if (!session_closed && !channel_output_closed(ssh, session_ident))
+		exit_status = -1;
 }
 
 static void
@@ -994,6 +1005,80 @@ client_repledge(void)
 	 */
 }
 
+/*
+ * Handle a remote forwarding global request reply: parse an allocated
+ * dynamic port if applicable, update or revoke channel forwarding
+ * permissions, and clear *rfwd on failure.
+ * Returns 0 on success, or -1 on failure (with an optional formatted
+ * error message in *errp).
+ */
+int
+client_confirm_remote_forward(struct ssh *ssh, int type, struct Forward *rfwd,
+    char **errp)
+{
+	u_int port;
+	int r;
+
+	if (errp != NULL)
+		*errp = NULL;
+	if (type != SSH2_MSG_REQUEST_SUCCESS)
+		goto fail;
+	if (rfwd->listen_path != NULL || rfwd->listen_port != 0)
+		return 0;
+	if ((r = sshpkt_get_u32(ssh, &port)) != 0)
+		fatal_fr(r, "parse packet");
+	if (port > 65535) {
+		error("Invalid allocated port %u for remote forward to %s:%d",
+		    port, rfwd->connect_path ? rfwd->connect_path :
+		    rfwd->connect_host, rfwd->connect_port);
+		goto fail;
+	}
+	rfwd->allocated_port = (int)port;
+	channel_update_permission(ssh, rfwd->handle, rfwd->allocated_port);
+	return 0;
+ fail:
+	channel_update_permission(ssh, rfwd->handle, -1);
+	if (errp != NULL) {
+		if (rfwd->listen_path != NULL) {
+			xasprintf(errp, "remote port forwarding failed for "
+			    "listen path %s", rfwd->listen_path);
+		} else {
+			xasprintf(errp, "remote port forwarding failed for "
+			    "listen port %d", rfwd->listen_port);
+		}
+	}
+	debug2_f("clearing registered forwarding for listen %d, connect %s:%d",
+	    rfwd->listen_port, rfwd->connect_path ? rfwd->connect_path :
+	    rfwd->connect_host, rfwd->connect_port);
+	forward_clear(rfwd);
+	return -1;
+}
+
+static void
+cmdline_confirm_remote_forward(struct ssh *ssh, int type, uint32_t seq,
+    void *ctxt)
+{
+	struct Forward *rfwd = (struct Forward *)ctxt;
+	char *failmsg = NULL;
+
+	if (client_confirm_remote_forward(ssh, type, rfwd, &failmsg) != 0) {
+		logit("Warning: %s", failmsg);
+		free(failmsg);
+	} else if (rfwd->listen_path == NULL && rfwd->listen_port == 0) {
+		logit("Allocated port %u for remote forward to %s:%d",
+		    rfwd->allocated_port, rfwd->connect_path ?
+		    rfwd->connect_path : rfwd->connect_host,
+		    rfwd->connect_port);
+	} else {
+		logit("Forwarding port.");
+	}
+	free(rfwd->listen_host);
+	free(rfwd->listen_path);
+	free(rfwd->connect_host);
+	free(rfwd->connect_path);
+	free(rfwd);
+}
+
 static void
 process_cmdline(struct ssh *ssh)
 {
@@ -1105,13 +1190,21 @@ process_cmdline(struct ssh *ssh)
 				logit("Port forwarding failed.");
 				goto out;
 			}
+			logit("Forwarding port.");
 		} else {
-			if (channel_request_remote_forwarding(ssh, &fwd) < 0) {
+			struct Forward *rfwd;
+
+			if ((fwd.handle =
+			    channel_request_remote_forwarding(ssh, &fwd)) < 0) {
 				logit("Port forwarding failed.");
 				goto out;
 			}
+			rfwd = xmalloc(sizeof(*rfwd));
+			*rfwd = fwd;
+			memset(&fwd, 0, sizeof(fwd));
+			client_register_global_confirm(
+			    cmdline_confirm_remote_forward, rfwd);
 		}
-		logit("Forwarding port.");
 	}
 
 out:
@@ -1340,6 +1433,7 @@ process_escapes(struct ssh *ssh, Channel *c,
 				/* fake EOF on stdin */
 				if ((r = sshbuf_put_u8(bin, 4)) != 0)
 					fatal_fr(r, "sshbuf_put_u8");
+				ssh_proxy_command_forget();
 				return -1;
 			case '?':
 				print_escape_help(berr, efc->escape_char,
@@ -1878,6 +1972,10 @@ client_request_agent(struct ssh *ssh, const char *request_type, int rchan)
 			debug_fr(r, "ssh_get_authentication_socket");
 		return NULL;
 	}
+	if ((sock = channel_fwd_fd(sock)) == -1) {
+		error("Agent forwarding socket: %s", strerror(errno));
+		return NULL;
+	}
 	if ((r = ssh_agent_bind_hostkey(sock, ssh->kex->initial_hostkey,
 	    ssh->kex->session_id, ssh->kex->initial_sig, 1)) == 0)
 		debug_f("bound agent to hostkey");
@@ -2114,15 +2212,34 @@ hostkeys_update_ctx_free(struct hostkeys_update_ctx *ctx)
 	free(ctx);
 }
 
+/* Returns non-zero if a known_hosts hostname is an address or [address]:port */
+static int
+hostspec_is_addr(const char *s)
+{
+	char *cp, *tmp;
+	int r;
+
+	if (*s != '[')
+		return addr_pton(s, NULL) == 0;
+	tmp = xstrdup(s + 1);
+	if ((cp = strchr(tmp, ']')) != NULL)
+		*cp = '\0';
+	r = cp != NULL && addr_pton(tmp, NULL) == 0;
+	free(tmp);
+	return r;
+}
+
 /*
  * Returns non-zero if a known_hosts hostname list is not of a form that
  * can be handled by UpdateHostkeys. These include wildcard hostnames and
- * hostnames lists that do not follow the form host[,ip].
+ * hostnames lists that do not follow the form host[,ip], where "host" is
+ * the name that the keys are being updated for.
  */
 static int
-hostspec_is_complex(const char *hosts)
+hostspec_is_complex(const char *hosts, const char *h)
 {
 	char *cp;
+	size_t len;
 
 	/* wildcard */
 	if (strchr(hosts, '*') != NULL || strchr(hosts, '?') != NULL)
@@ -2133,7 +2250,17 @@ hostspec_is_complex(const char *hosts)
 	/* more than two entries on the line */
 	if (strchr(cp + 1, ',') != NULL)
 		return 1;
-	/* XXX maybe parse cp+1 and ensure it is an IP? */
+	/*
+	 * Updating replaces the whole line, so the only two-entry form that
+	 * is accepted is the one ssh writes itself: the name of this host
+	 * followed by an address. Anything else may record the key for
+	 * another host too and that would be lost.
+	 */
+	len = cp - hosts;
+	if (strlen(h) != len || strncasecmp(hosts, h, len) != 0)
+		return 1;
+	if (hostspec_is_addr(h) || !hostspec_is_addr(cp + 1))
+		return 1;
 	return 0;
 }
 
@@ -2147,20 +2274,9 @@ hostkeys_find(struct hostkey_foreach_line *l, void *_ctx)
 
 	if (l->key == NULL)
 		return 0;
-	if (l->status != HKF_STATUS_MATCHED) {
-		/* Record if one of the keys appears on a non-matching line */
-		for (i = 0; i < ctx->nkeys; i++) {
-			if (sshkey_equal(l->key, ctx->keys[i])) {
-				ctx->other_name_seen = 1;
-				debug3_f("found %s key under different "
-				    "name/addr at %s:%ld",
-				    sshkey_ssh_name(ctx->keys[i]),
-				    l->path, l->linenum);
-				return 0;
-			}
-		}
+	if (l->status != HKF_STATUS_MATCHED)
 		return 0;
-	}
+
 	/* Don't proceed if revocation or CA markers are present */
 	/* XXX relax this */
 	if (l->marker != MRK_NONE) {
@@ -2187,10 +2303,11 @@ hostkeys_find(struct hostkey_foreach_line *l, void *_ctx)
 	}
 
 	/*
-	 * UpdateHostkeys is skipped for wildcard host names and hostnames
-	 * that contain more than two entries (ssh never writes these).
+	 * UpdateHostkeys is skipped for wildcard host names and hostname
+	 * lists other than this host's name followed by an address (ssh
+	 * never writes these).
 	 */
-	if (hostspec_is_complex(l->hosts)) {
+	if (hostspec_is_complex(l->hosts, ctx->host_str)) {
 		debug3_f("hostkeys file %s:%ld complex host specification",
 		    l->path, l->linenum);
 		ctx->complex_hostspec = 1;
@@ -2360,7 +2477,7 @@ update_known_hosts(struct hostkeys_update_ctx *ctx)
 		 * untouched, otherwise the host's existing entries there
 		 * would be deleted without being recorded anywhere.
 		 */
-		if (stat(options.user_hostfiles[i], &sb) != 0) {
+		if (lstat(options.user_hostfiles[i], &sb) != 0) {
 			if (errno == ENOENT) {
 				debug_f("known hosts file %s does not "
 				    "exist", options.user_hostfiles[i]);
@@ -2369,6 +2486,13 @@ update_known_hosts(struct hostkeys_update_ctx *ctx)
 				    "inaccessible: %s",
 				    options.user_hostfiles[i], strerror(errno));
 			}
+			if (i == 0)
+				break;
+			continue;
+		}
+		if (S_ISLNK(sb.st_mode)) {
+			debug_f("known hosts file %s is a symbolic link, "
+			    "skipping update", options.user_hostfiles[i]);
 			if (i == 0)
 				break;
 			continue;
@@ -2606,7 +2730,7 @@ client_input_hostkeys(struct ssh *ssh)
 
 	debug3_f("%zu server keys: %zu new, %zu retained, "
 	    "%zu incomplete match. %zu to remove", ctx->nkeys, ctx->nnew,
-	    ctx->nkeys - ctx->nnew - ctx->nincomplete,
+	    ctx->nkeys - (ctx->nnew - ctx->nincomplete),
 	    ctx->nincomplete, ctx->nold);
 
 	if (ctx->nnew == 0 && ctx->nold == 0) {

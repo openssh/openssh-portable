@@ -1,4 +1,4 @@
-/* $OpenBSD: misc-agent.c,v 1.11 2026/09/22 22:29:27 djm Exp $ */
+/* $OpenBSD: misc-agent.c,v 1.16 2026/12/18 11:09:38 djm Exp $ */
 /*
  * Copyright (c) 2025 Damien Miller <djm@mindrot.org>
  *
@@ -25,6 +25,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <netdb.h>
 #include <stdlib.h>
 #include <string.h>
@@ -198,24 +199,91 @@ agent_listener_shared(const char *parent_dir, pid_t pid, const char *tag,
 }
 
 /*
+ * Check that a user-specific socket directory can't be interfered with by
+ * other users, who could otherwise replace the listening socket with one of
+ * their own. The directory may have existed before we were asked to use it.
+ *
+ * Each component of its canonical path must be owned by the user or root
+ * and must not be group or world writable.
+ * Directories under the user's home directory are exempt from these checks.
+ *
+ * The canonical path is returned in "rdir" (of at least PATH_MAX bytes) and
+ * must be used for the socket, as the path given may pass through symlinks
+ * that were not checked.
+ *
+ * Returns 0 on success and -1 on failure.
+ */
+static int
+agent_dir_check(const char *dir, const char *homedir, uid_t uid, char *rdir)
+{
+	char buf[PATH_MAX], buf2[PATH_MAX], *cp;
+	struct stat st;
+	size_t l;
+
+	if (realpath(dir, rdir) == NULL) {
+		error_f("realpath \"%s\": %s", dir, strerror(errno));
+		return -1;
+	}
+	/*
+	 * Paths under the user's home directory are exempt from the
+	 * following checks, excepting the case of a home directory of "/",
+	 * which does not exempt paths under it.
+	 */
+	if (homedir != NULL && realpath(homedir, buf) != NULL &&
+	    (l = strlen(buf)) > 1 && strncmp(rdir, buf, l) == 0 &&
+	    (rdir[l] == '/' || rdir[l] == '\0'))
+		return 0;
+
+	/* for each component of the canonical path, walking upwards */
+	strlcpy(buf, rdir, sizeof(buf));
+	for (;;) {
+		if (lstat(buf, &st) == -1) {
+			error_f("lstat \"%s\": %s", buf, strerror(errno));
+			return -1;
+		}
+		if (!S_ISDIR(st.st_mode) ||
+		    (st.st_uid != 0 && st.st_uid != uid) ||
+		    (st.st_mode & 022) != 0) {
+			error_f("bad ownership or modes for agent socket "
+			    "directory \"%s\"", buf);
+			return -1;
+		}
+		if ((strcmp("/", buf) == 0) || (strcmp(".", buf) == 0))
+			break;
+		/* dirname may modify its argument; see misc.c:safe_path() */
+		strlcpy(buf2, buf, sizeof(buf2));
+		if ((cp = dirname(buf2)) == NULL) {
+			error_f("dirname() failed");
+			return -1;
+		}
+		strlcpy(buf, cp, sizeof(buf));
+	}
+	return 0;
+}
+
+/*
  * User-specific directory case (e.g. ~/.ssh/agent): ensure directory
  * exists, and use a temp socket name under it.
  */
 static int
-agent_listener_user(const char *dir, pid_t pid, const char *tag,
-    int *sockp, char **pathp)
+agent_listener_user(const char *dir, const char *homedir, uid_t uid,
+    pid_t pid, const char *tag, int *sockp, char **pathp)
 {
-	char *hostnamehash = NULL, *path = NULL;
+	char *hostnamehash = NULL, *path = NULL, rdir[PATH_MAX];
 	int sock, ret = -1;
 
 	if ((hostnamehash = hostname_hash(SOCKET_HOSTNAME_HASHLEN)) == NULL)
 		return -1;
-	xasprintf(&path, "%s/s.%s.%s.%lld.XXXXXXXXXX",
-	    dir, hostnamehash, tag, (long long)pid);
 	if (mkdir_path(dir, 0700) != 0) {
 		error_f("failed to create agent socket parent directory");
 		goto out;
 	}
+	if (agent_dir_check(dir, homedir, uid, rdir) != 0) {
+		/* error already logged */
+		goto out;
+	}
+	xasprintf(&path, "%s/s.%s.%s.%lld.XXXXXXXXXX",
+	    rdir, hostnamehash, tag, (long long)pid);
 	if ((sock = unix_listener_tmp(path, SSH_LISTEN_BACKLOG)) == -1) {
 		/* error already logged */
 		goto out;
@@ -244,7 +312,7 @@ expand_pathspec(const char *path, const char *username,
 		error_f("failed to percent-expand agent socket directory");
 		goto out;
 	}
-	if (tilde_expand(tmp, uid, &dir) != 0) {
+	if (tilde_expand(tmp, uid, 0, &dir) != 0) {
 		error_f("failed to user-expand agent socket directory");
 		goto out;
 	}
@@ -296,7 +364,8 @@ agent_listener(const char *pathspec, const char *username, uid_t uid,
 			/* Error already logged */
 			goto out;
 		}
-		if (agent_listener_user(dir, pid, tag, &sock, &path) != 0) {
+		if (agent_listener_user(dir, homedir, uid, pid, tag,
+		    &sock, &path) != 0) {
 			/* Error already logged */
 			goto out;
 		}
@@ -364,9 +433,10 @@ socket_is_stale(const char *path)
 	set_nonblock(fd);
 	/* a socket without a listener should yield an error immediately */
 	if (connect(fd, (struct sockaddr *)&sunaddr, sizeof(sunaddr)) == -1) {
-		debug_f("connect \"%s\": %s", path, strerror(errno));
+		r = errno;
+		debug_f("connect \"%s\": %s", path, strerror(r));
 		close(fd);
-		return 1;
+		return r != EINTR && r != EAGAIN;
 	}
 	if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &r, &l) == -1) {
 		debug_f("getsockopt: %s", strerror(errno));
@@ -374,9 +444,9 @@ socket_is_stale(const char *path)
 		return 0;
 	}
 	if (r != 0) {
-		debug_f("socket error on %s: %s", path, strerror(errno));
+		debug_f("socket error on %s: %s", path, strerror(r));
 		close(fd);
-		return 1;
+		return r != EINTR && r != EAGAIN;
 	}
 	close(fd);
 	debug_f("socket %s seems still active", path);
@@ -397,7 +467,7 @@ agent_cleanup_stale(const char *pathspec, const char *username, uid_t uid,
 	DIR *d = NULL;
 	struct dirent *dp;
 	struct stat sb;
-	char *prefix = NULL, *dir = NULL, *path;
+	char *prefix = NULL, *dir = NULL, *path = NULL;
 	struct timespec now, sub, *mtimp = NULL;
 
 	/* Only clean up user socket directories */
@@ -427,6 +497,7 @@ agent_cleanup_stale(const char *pathspec, const char *username, uid_t uid,
 		}
 		xasprintf(&prefix, "s.%s.", path);
 		free(path);
+		path = NULL;
 	}
 
 	if ((d = opendir(dir)) == NULL) {
@@ -439,10 +510,15 @@ agent_cleanup_stale(const char *pathspec, const char *username, uid_t uid,
 		if (dp->d_type != DT_SOCK && dp->d_type != DT_UNKNOWN)
 			continue;
 #endif
+		free(path);
+		xasprintf(&path, "%s/%s", dir, dp->d_name);
 		if (fstatat(dirfd(d), dp->d_name,
-		    &sb, AT_SYMLINK_NOFOLLOW) != 0 && errno != ENOENT) {
-			error_f("stat \"%s/%s\": %s",
-			    dir, dp->d_name, strerror(errno));
+		    &sb, AT_SYMLINK_NOFOLLOW) != 0) {
+			/* entry may have been removed since readdir */
+			if (errno != ENOENT) {
+				error_f("stat \"%s/%s\": %s",
+				    dir, dp->d_name, strerror(errno));
+			}
 			continue;
 		}
 		if (!S_ISSOCK(sb.st_mode))
@@ -465,16 +541,15 @@ agent_cleanup_stale(const char *pathspec, const char *username, uid_t uid,
 			    "from different host", dir, dp->d_name);
 			continue;
 		}
-		xasprintf(&path, "%s/%s", dir, dp->d_name);
 		if (socket_is_stale(path)) {
 			debug_f("cleanup stale socket %s", path);
 			unlinkat(dirfd(d), dp->d_name, 0);
 		}
-		free(path);
 	}
  out:
 	if (d != NULL)
 		closedir(d);
+	free(path);
 	free(dir);
 	free(prefix);
 }

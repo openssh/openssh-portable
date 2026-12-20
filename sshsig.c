@@ -1,4 +1,4 @@
-/* $OpenBSD: sshsig.c,v 1.43 2026/11/25 08:48:52 djm Exp $ */
+/* $OpenBSD: sshsig.c,v 1.48 2026/12/15 08:44:32 djm Exp $ */
 /*
  * Copyright (c) 2019 Google LLC
  *
@@ -17,6 +17,7 @@
 
 #include "includes.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
@@ -634,6 +635,8 @@ sshsig_verify_fd(struct sshbuf *signature, int fd,
 
 struct sshsigopt {
 	int ca;
+	int require_user_presence;
+	int require_verify;
 	char *namespaces;
 	uint64_t valid_after, valid_before;
 };
@@ -656,6 +659,10 @@ sshsigopt_parse(const char *opts, const char *path, u_long linenum,
 		/* flag options */
 		if ((r = opt_flag("cert-authority", 0, &opts)) != -1) {
 			ret->ca = 1;
+		} else if ((r = opt_flag("touch-required", 1, &opts)) != -1) {
+			ret->require_user_presence = r == 1;
+		} else if ((r = opt_flag("verify-required", 1, &opts)) != -1) {
+			ret->require_verify = r == 1;
 		} else if (opt_match(&opts, "namespaces")) {
 			if (ret->namespaces != NULL) {
 				errstr = "multiple \"namespaces\" clauses";
@@ -836,17 +843,39 @@ parse_principals_key_and_options(const char *path, u_long linenum, char *line,
 	return r;
 }
 
+/*
+ * Certificate principals that match an allowed_signers pattern are returned
+ * to the caller as a comma-separated list and are printed one per line by
+ * ssh-keygen. A name that is empty or that contains a comma or a control
+ * character (e.g. newline) cannot be represented there: its fragments would
+ * be taken as names in their own right, none of which were matched against
+ * the allowed principals.
+ */
+static int
+valid_listed_principal(const char *principal)
+{
+	size_t i;
+
+	if (*principal == '\0')
+		return 0;
+	for (i = 0; principal[i] != '\0'; i++) {
+		if (principal[i] == ',' || iscntrl((u_char)principal[i]))
+			return 0;
+	}
+	return 1;
+}
+
 static int
 cert_filter_principals(const char *path, u_long linenum,
     char **principalsp, const struct sshkey *cert, uint64_t verify_time)
 {
-	char *cp, *oprincipals, *principals;
+	char *oprincipals, *principals;
 	const char *reason;
 	struct sshbuf *nprincipals;
 	int r = SSH_ERR_INTERNAL_ERROR, success = 0;
 	u_int i;
 
-	oprincipals = principals = *principalsp;
+	oprincipals = *principalsp;
 	*principalsp = NULL;
 
 	if ((nprincipals = sshbuf_new()) == NULL) {
@@ -854,24 +883,31 @@ cert_filter_principals(const char *path, u_long linenum,
 		goto out;
 	}
 
-	while ((cp = strsep(&principals, ",")) != NULL && *cp != '\0') {
-		/* Check certificate validity */
-		if ((r = sshkey_cert_check_authority(cert, 0, 0, verify_time,
-		    NULL, &reason)) != 0) {
-			debug("%s:%lu: principal \"%s\" not authorized: %s",
-			    path, linenum, cp, reason);
+	/* Check certificate validity */
+	if ((r = sshkey_cert_check_authority(cert, 0, 0, verify_time,
+	    NULL, &reason)) != 0) {
+		error("%s:%lu: certificate not authorized: %s",
+		    path, linenum, reason);
+		goto out;
+	}
+	/*
+	 * Return all principal names from the cert that are accepted by the
+	 * pattern-list as a whole, i.e. a negated match excludes the name.
+	 */
+	for (i = 0; i < cert->cert->nprincipals; i++) {
+		if (match_pattern_list(cert->cert->principals[i],
+		    oprincipals, 0) != 1)
+			continue;
+		if (!valid_listed_principal(cert->cert->principals[i])) {
+			error("%s:%lu: ignoring invalid certificate "
+			    "principal name", path, linenum);
 			continue;
 		}
-		/* Return all matching principal names from the cert */
-		for (i = 0; i < cert->cert->nprincipals; i++) {
-			if (match_pattern(cert->cert->principals[i], cp)) {
-				if ((r = sshbuf_putf(nprincipals, "%s%s",
-					sshbuf_len(nprincipals) != 0 ? "," : "",
-						cert->cert->principals[i])) != 0) {
-					error_f("buffer error");
-					goto out;
-				}
-			}
+		if ((r = sshbuf_putf(nprincipals, "%s%s",
+		    sshbuf_len(nprincipals) != 0 ? "," : "",
+		    cert->cert->principals[i])) != 0) {
+			error_f("buffer error");
+			goto out;
 		}
 	}
 	if (sshbuf_len(nprincipals) == 0) {
@@ -1021,6 +1057,21 @@ check_allowed_keys_line(const char *path, u_long linenum, char *line,
 	    match_pattern_list(sig_namespace, sigopts->namespaces, 0) != 1) {
 		error("%s:%lu: key is not permitted for use in signature "
 		    "namespace \"%s\"", path, linenum, sig_namespace);
+		goto done;
+	}
+
+	/* Check FIDO user presence and verification requirements. */
+	if (sig_details != NULL && sigopts->require_user_presence &&
+	    (sig_details->sk_flags & SSH_SK_USER_PRESENCE_REQD) == 0) {
+		error("%s:%lu: signature rejected: user presence "
+		    "(authenticator touch) requirement not met",
+		    path, linenum);
+		goto done;
+	}
+	if (sig_details != NULL && sigopts->require_verify &&
+	    (sig_details->sk_flags & SSH_SK_USER_VERIFICATION_REQD) == 0) {
+		error("%s:%lu: signature rejected: user verification "
+		    "requirement not met", path, linenum);
 		goto done;
 	}
 

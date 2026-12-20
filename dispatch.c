@@ -1,4 +1,4 @@
-/* $OpenBSD: dispatch.c,v 1.36 2026/11/25 06:57:05 djm Exp $ */
+/* $OpenBSD: dispatch.c,v 1.38 2026/12/18 10:57:31 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  *
@@ -41,7 +41,7 @@ dispatch_protocol_error(int type, uint32_t seq, struct ssh *ssh)
 {
 	int r;
 
-	logit_f("type %d seq %u", type, seq);
+	sshpkt_noisylog_f(ssh, SYSLOG_LEVEL_INFO, "type %d seq %u", type, seq);
 	if ((r = sshpkt_record_unimplemented(ssh, type, seq)) != 0 ||
 	    (r = sshpkt_start(ssh, SSH2_MSG_UNIMPLEMENTED)) != 0 ||
 	    (r = sshpkt_put_u32(ssh, seq)) != 0 ||
@@ -103,8 +103,7 @@ ssh_dispatch_run(struct ssh *ssh, int mode, volatile sig_atomic_t *done)
 			if (type == SSH_MSG_NONE)
 				return 0;
 		}
-		if (type > 0 && type < DISPATCH_MAX &&
-		    ssh->dispatch[type] != NULL) {
+		if (type > 0 && ssh->dispatch[type] != NULL) {
 			if (ssh->dispatch_skip_packets) {
 				debug2("skipped packet (type %u)", type);
 				ssh->dispatch_skip_packets--;

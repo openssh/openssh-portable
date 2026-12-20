@@ -1,4 +1,4 @@
-/* $OpenBSD: auth2-pubkey.c,v 1.134 2026/11/25 08:11:39 djm Exp $ */
+/* $OpenBSD: auth2-pubkey.c,v 1.136 2026/12/20 08:06:29 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2010 Damien Miller.  All rights reserved.
@@ -295,6 +295,7 @@ userauth_pubkey(struct ssh *ssh, const char *method)
 		 * issue? -markus
 		 */
 		if (authctxt->valid && authctxt->user != NULL &&
+		    authctxt->pk_ok_successes / 2 < options.max_authtries &&
 		    mm_user_key_allowed(ssh, pw, key, 0, NULL)) {
 			if ((r = sshpkt_start(ssh, SSH2_MSG_USERAUTH_PK_OK))
 			    != 0 ||
@@ -304,6 +305,7 @@ userauth_pubkey(struct ssh *ssh, const char *method)
 			    (r = ssh_packet_write_wait(ssh)) != 0)
 				fatal_fr(r, "send packet");
 			authctxt->postponed = 1;
+			authctxt->pk_ok_successes++;
 		} else {
 			/*
 			 * NB. invalid users must be accounted for in exactly
@@ -313,12 +315,16 @@ userauth_pubkey(struct ssh *ssh, const char *method)
 			/*
 			 * Don't count this as an authentication failure
 			 * unless we have already used up the separate
-			 * max-pk-ok budget (if any).
+			 * max-pk-ok budget (if any) or exceeded the cap on
+			 * successful PK_OK replies.
 			 */
-			if (authctxt->pk_ok_failures++ < options.max_pubkey_ok)
+			if (authctxt->pk_ok_successes / 2 <
+			    options.max_authtries &&
+			    authctxt->pk_ok_failures++ < options.max_pubkey_ok)
 				authctxt->auth_failure_already_counted = 1;
-			debug3_f("pubkey test %d of %d%s",
+			debug3_f("pubkey test %d of %d (ok %d)%s",
 			    authctxt->pk_ok_failures, options.max_pubkey_ok,
+			    authctxt->pk_ok_successes,
 			    authctxt->auth_failure_already_counted ?
 			    "" : ": treating as authentication failure");
 		 }
@@ -328,6 +334,8 @@ done:
 		debug_f("key options inconsistent with existing");
 		authenticated = 0;
 	}
+	if (authenticated == 1)
+		authctxt->pk_ok_successes = 0;
 	debug2_f("authenticated %d pkalg %s", authenticated, pkalg);
 
 	sshbuf_free(b);
@@ -782,8 +790,8 @@ user_key_command_allowed2(struct passwd *user_pw, struct sshkey *key,
 	 */
 	if (ac == 1) {
 		av = xreallocarray(av, ac + 2, sizeof(*av));
-		av[1] = xstrdup(user_pw->pw_name);
-		av[2] = NULL;
+		av[ac++] = xstrdup(user_pw->pw_name);
+		av[ac] = NULL;
 		/* Fix up command too, since it is used in log messages */
 		free(command);
 		xasprintf(&command, "%s %s", av[0], av[1]);

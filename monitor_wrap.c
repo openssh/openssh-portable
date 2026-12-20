@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor_wrap.c,v 1.153 2026/10/30 05:38:16 djm Exp $ */
+/* $OpenBSD: monitor_wrap.c,v 1.156 2026/12/17 03:28:46 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -123,12 +123,22 @@ mm_reap(void)
 
 	if (!mm_is_monitor())
 		return;
+	/*
+	 * Once the child has been reaped its PID may be reused by an
+	 * unrelated process, so stop forwarding signals to it and record
+	 * that it is gone for cleanup_exit(). m_pid must remain set as
+	 * mm_is_monitor() depends on it.
+	 */
+	ssh_signal(SIGHUP, SIG_IGN);
+	ssh_signal(SIGTERM, SIG_IGN);
+	ssh_signal(SIGINT, SIG_IGN);
 	while (waitpid(pmonitor->m_pid, &status, 0) == -1) {
 		if (errno == EINTR)
 			continue;
 		pmonitor->m_pid = -1;
 		fatal_f("waitpid: %s", strerror(errno));
 	}
+	pmonitor->m_child_reaped = 1;
 	if (WIFEXITED(status)) {
 		if (WEXITSTATUS(status) != 0) {
 			debug_f("child exited with status %d",
@@ -272,7 +282,8 @@ mm_sshkey_setcompat(struct ssh *ssh)
 int
 mm_sshkey_sign(struct ssh *ssh, struct sshkey *key, u_char **sigp, size_t *lenp,
     const u_char *data, size_t datalen, const char *hostkey_alg,
-    const char *sk_provider, const char *sk_pin, u_int compat)
+    const char *sk_provider, const char *sk_pin, u_int compat,
+    const struct sshbuf *hash_input)
 {
 	struct sshbuf *m;
 	int r;
@@ -283,7 +294,9 @@ mm_sshkey_sign(struct ssh *ssh, struct sshkey *key, u_char **sigp, size_t *lenp,
 	if ((r = sshkey_puts(key, m)) != 0 ||
 	    (r = sshbuf_put_string(m, data, datalen)) != 0 ||
 	    (r = sshbuf_put_cstring(m, hostkey_alg)) != 0 ||
-	    (r = sshbuf_put_u32(m, compat)) != 0)
+	    (r = sshbuf_put_u32(m, compat)) != 0 ||
+	    (r = sshbuf_put_u32(m, ssh->kex->hash_alg)) != 0 ||
+	    (r = sshbuf_put_stringb(m, hash_input)) != 0)
 		fatal_fr(r, "assemble");
 
 	mm_request_send(pmonitor->m_recvfd, MONITOR_REQ_SIGN, m);
@@ -1072,7 +1085,7 @@ mm_ssh_gssapi_accept_ctx(Gssctxt *ctx, gss_buffer_desc *in,
 }
 
 OM_uint32
-mm_ssh_gssapi_checkmic(Gssctxt *ctx, gss_buffer_t gssbuf, gss_buffer_t gssmic)
+mm_ssh_gssapi_checkmic(Gssctxt *ctx, gss_buffer_t gssmic)
 {
 	struct sshbuf *m;
 	OM_uint32 major;
@@ -1080,8 +1093,7 @@ mm_ssh_gssapi_checkmic(Gssctxt *ctx, gss_buffer_t gssbuf, gss_buffer_t gssmic)
 
 	if ((m = sshbuf_new()) == NULL)
 		fatal_f("sshbuf_new failed");
-	if ((r = sshbuf_put_string(m, gssbuf->value, gssbuf->length)) != 0 ||
-	    (r = sshbuf_put_string(m, gssmic->value, gssmic->length)) != 0)
+	if ((r = sshbuf_put_string(m, gssmic->value, gssmic->length)) != 0)
 		fatal_fr(r, "assemble");
 
 	mm_request_send(pmonitor->m_recvfd, MONITOR_REQ_GSSCHECKMIC, m);

@@ -1,4 +1,4 @@
-/* $OpenBSD: serverloop.c,v 1.251 2026/11/25 08:26:59 djm Exp $ */
+/* $OpenBSD: serverloop.c,v 1.258 2026/12/20 08:37:58 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -61,6 +61,7 @@
 #include "sshbuf.h"
 #include "log.h"
 #include "misc.h"
+#include "match.h"
 #include "servconf.h"
 #include "canohost.h"
 #include "sshpty.h"
@@ -437,12 +438,13 @@ server_request_direct_tcpip(struct ssh *ssh, int *reason, const char **errmsg)
 	    (r = sshpkt_get_end(ssh)) != 0)
 		sshpkt_fatal(ssh, r, "%s: parse packet", __func__);
 	if (target_port > 0xFFFF) {
-		error_f("invalid target port");
+		channel_noisylog_f(ssh, SYSLOG_LEVEL_ERROR, "invalid target port");
 		*reason = SSH2_OPEN_ADMINISTRATIVELY_PROHIBITED;
 		goto out;
 	}
 	if (originator_port > 0xFFFF) {
-		error_f("invalid originator port");
+		channel_noisylog_f(ssh, SYSLOG_LEVEL_ERROR,
+		    "invalid originator port");
 		*reason = SSH2_OPEN_ADMINISTRATIVELY_PROHIBITED;
 		goto out;
 	}
@@ -490,7 +492,8 @@ server_request_direct_streamlocal(struct ssh *ssh)
 	    (r = sshpkt_get_end(ssh)) != 0)
 		sshpkt_fatal(ssh, r, "%s: parse packet", __func__);
 	if (originator_port > 0xFFFF) {
-		error_f("invalid originator port");
+		channel_noisylog_f(ssh, SYSLOG_LEVEL_ERROR,
+		    "invalid originator port");
 		goto out;
 	}
 
@@ -611,7 +614,7 @@ server_request_session(struct ssh *ssh)
 	c = channel_new(ssh, "session", SSH_CHANNEL_LARVAL,
 	    -1, -1, -1, /*window size*/0, CHAN_SES_PACKET_DEFAULT,
 	    0, "server-session", 1);
-	if (session_open(the_authctxt, c->self) != 1) {
+	if (session_open(ssh, the_authctxt, c->self) != 1) {
 		debug("session open failed, free channel %d", c->self);
 		channel_free(ssh, c);
 		return NULL;
@@ -679,6 +682,13 @@ server_input_channel_open(int type, uint32_t seq, struct ssh *ssh)
 	return 0;
 }
 
+/* returns non-zero if HostKeyAlgorithms permits sshd to sign using alg */
+static int
+hostkey_alg_permitted(const char *alg)
+{
+	return match_pattern_list(alg, options.hostkeyalgorithms, 0) == 1;
+}
+
 static int
 server_input_hostkeys_prove(struct ssh *ssh, struct sshbuf **respp)
 {
@@ -693,23 +703,24 @@ server_input_hostkeys_prove(struct ssh *ssh, struct sshbuf **respp)
 
 	if ((resp = sshbuf_new()) == NULL || (sigbuf = sshbuf_new()) == NULL)
 		fatal_f("sshbuf_new");
-	if (sshkey_type_plain(sshkey_type_from_name(
-	    ssh->kex->hostkey_alg)) == KEY_RSA)
+	if (sshkey_type_from_name(ssh->kex->hostkey_alg) == KEY_RSA)
 		kex_rsa_sigalg = ssh->kex->hostkey_alg;
 	while (ssh_packet_remaining(ssh) > 0) {
 		sshkey_free(key);
 		key = NULL;
 		if ((r = sshpkt_get_string_direct(ssh, &blob, &blen)) != 0 ||
 		    (r = sshkey_from_blob(blob, blen, &key)) != 0) {
-			error_fr(r, "parse key");
+			sshpkt_noisylog_fr(ssh, r, SYSLOG_LEVEL_ERROR, "parse key");
 			goto out;
 		}
 		/*
 		 * Better check that this is actually one of our hostkeys
 		 * before attempting to sign anything with it.
 		 */
-		if ((ndx = ssh->kex->host_key_index(key, 1, ssh)) == -1) {
-			error_f("unknown host %s key", sshkey_type(key));
+		if (sshkey_is_cert(key) ||
+		    (ndx = ssh->kex->host_key_index(key, 1, ssh)) == -1) {
+			sshpkt_noisylog_f(ssh, SYSLOG_LEVEL_ERROR,
+			    "unknown host %s key", sshkey_type(key));
 			goto out;
 		}
 		/*
@@ -726,16 +737,33 @@ server_input_hostkeys_prove(struct ssh *ssh, struct sshbuf **respp)
 		sig = NULL;
 		/*
 		 * For RSA keys, prefer to use the signature type negotiated
-		 * during KEX to the default (SHA1).
+		 * during KEX, then a RSA/SHA2 type that the client offered
+		 * and finally any RSA type that HostKeyAlgorithms permits.
+		 * The client accepts RSA/SHA2 proofs that it didn't offer
+		 * but discards RSA/SHA1 ones, so prefer the former.
 		 */
 		sigalg = sshkey_ssh_name(key);
-		if (sshkey_type_plain(key->type) == KEY_RSA) {
+		if (key->type == KEY_RSA) {
 			if (kex_rsa_sigalg != NULL)
 				sigalg = kex_rsa_sigalg;
-			else if (ssh->kex->flags & KEX_RSA_SHA2_512_SUPPORTED)
+			else if ((ssh->kex->flags &
+			    KEX_RSA_SHA2_512_SUPPORTED) != 0 &&
+			    hostkey_alg_permitted("rsa-sha2-512"))
 				sigalg = "rsa-sha2-512";
-			else if (ssh->kex->flags & KEX_RSA_SHA2_256_SUPPORTED)
+			else if ((ssh->kex->flags &
+			    KEX_RSA_SHA2_256_SUPPORTED) != 0 &&
+			    hostkey_alg_permitted("rsa-sha2-256"))
 				sigalg = "rsa-sha2-256";
+			else if (hostkey_alg_permitted("rsa-sha2-512"))
+				sigalg = "rsa-sha2-512";
+			else if (hostkey_alg_permitted("rsa-sha2-256"))
+				sigalg = "rsa-sha2-256";
+		}
+		/* Never sign using an algorithm we wouldn't offer in KEX */
+		if (!hostkey_alg_permitted(sigalg)) {
+			error_f("%s signature not permitted by "
+			    "HostKeyAlgorithms", sigalg);
+			goto out;
 		}
 
 		debug3_f("sign %s key (index %d) using sigalg %s",
@@ -746,7 +774,8 @@ server_input_hostkeys_prove(struct ssh *ssh, struct sshbuf **respp)
 		    ssh->kex->session_id)) != 0 ||
 		    (r = sshkey_puts(key, sigbuf)) != 0 ||
 		    (r = ssh->kex->sign(ssh, key_prv, key_pub, &sig, &slen,
-		    sshbuf_ptr(sigbuf), sshbuf_len(sigbuf), sigalg)) != 0 ||
+		    sshbuf_ptr(sigbuf), sshbuf_len(sigbuf), sigalg,
+		    NULL)) != 0 ||
 		    (r = sshbuf_put_string(resp, sig, slen)) != 0) {
 			error_fr(r, "assemble signature");
 			goto out;

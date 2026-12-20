@@ -1,4 +1,4 @@
-#	$OpenBSD: keygen-knownhosts.sh,v 1.4 2018/06/01 03:52:37 djm Exp $
+#	$OpenBSD: keygen-knownhosts.sh,v 1.5 2026/12/12 10:25:43 djm Exp $
 #	Placed in the Public Domain.
 
 tid="ssh-keygen known_hosts"
@@ -213,6 +213,12 @@ check_hashed_find host-a "find simple in hashed" $OBJ/kh.hosts
 rm -f $OBJ/kh.expect
 expect_key host-h host-h host-f
 check_hashed_find host-h "find simple in hashed" $OBJ/kh.hosts
+
+# Test lookup is case-insensitive, as it is for unhashed names
+rm -f $OBJ/kh.expect
+expect_key HOST-A HOST-A host-a
+expect_key HOST-A HOST-A host-a2
+check_hashed_find HOST-A "find mixed-case in hashed" $OBJ/kh.hosts
 
 # Test remove
 cp $OBJ/kh.hashed.orig $OBJ/kh.hashed

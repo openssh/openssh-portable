@@ -1,4 +1,4 @@
-/* $OpenBSD: readconf.c,v 1.424 2026/11/02 06:49:42 dtucker Exp $ */
+/* $OpenBSD: readconf.c,v 1.433 2026/12/20 07:22:16 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -742,12 +742,21 @@ expand_match_exec_or_include_path(const char *path, Options *options,
 static int
 match_cfg_line(Options *options, const char *full_line, int *acp, char ***avp,
     struct passwd *pw, const char *host_arg, const char *original_host,
-    const char *remote_command, int final_pass, int *want_final_pass,
-    const char *filename, int linenum)
+    const char *remote_command, int final_pass, int nevermatch,
+    int *want_final_pass, const char *filename, int linenum)
 {
 	char *arg, *oattrib = NULL, *attrib = NULL, *cmd, *host, *criteria;
 	const char *ruser;
 	int r, this_result, result = 1, attributes = 0, negate;
+
+	/*
+	 * If this line can never match (e.g. it was read from an Include
+	 * inside a Host/Match block that did not itself match), then only
+	 * check its syntax. Starting with a failed result ensures that no
+	 * "exec" commands are run, as for a failed prior predicate.
+	 */
+	if (nevermatch)
+		result = 0;
 
 	/*
 	 * Configuration is likely to be incomplete at this point so we
@@ -1189,7 +1198,7 @@ process_config_line_depth(Options *options, struct passwd *pw, const char *host,
     int *want_final_pass, int depth)
 {
 	char *str, **charptr, *endofnumber, *keyword, *arg, *arg2, *p;
-	char **cpptr, ***cppptr, fwdarg[256];
+	char **cpptr, ***cppptr, *fwdarg = NULL;
 	u_int i, *uintptr, max_entries = 0;
 	int r, oactive, negated, opcode, *intptr, value, value2, cmdline = 0;
 	int remotefwd, dynamicfwd, ca_only = 0, found = 0;
@@ -1308,9 +1317,6 @@ parse_time:
 			break;
 		}
 		/* ForwardAgent wasn't 'yes' or 'no', assume a path */
-		if (*activep && *intptr == -1)
-			*intptr = 1;
-
 		charptr = &options->forward_agent_sock_path;
 		goto parse_agent_path;
 
@@ -1739,7 +1745,7 @@ parse_pubkey_algos:
 			    filename, linenum, arg ? arg : "<NONE>");
 			goto out;
 		}
-		if (*log_facility_ptr == -1)
+		if (*activep && *log_facility_ptr == SYSLOG_FACILITY_NOT_SET)
 			*log_facility_ptr = (SyslogFacility) value;
 		break;
 
@@ -1796,14 +1802,16 @@ parse_pubkey_algos:
 				}
 			} else {
 				/* construct a string for parse_forward */
-				snprintf(fwdarg, sizeof(fwdarg), "%s:%s", arg,
-				    arg2);
+				xasprintf(&fwdarg, "%s:%s", arg, arg2);
 			}
 		}
 		if (dynamicfwd)
-			strlcpy(fwdarg, arg, sizeof(fwdarg));
+			fwdarg = xstrdup(arg);
 
-		if (parse_forward(&fwd, fwdarg, dynamicfwd, remotefwd) == 0) {
+		r = parse_forward(&fwd, fwdarg, dynamicfwd, remotefwd);
+		free(fwdarg);
+		fwdarg = NULL;
+		if (r == 0) {
 			error("%.200s line %d: Bad forwarding specification.",
 			    filename, linenum);
 			goto out;
@@ -1922,7 +1930,8 @@ parse_pubkey_algos:
 		}
 		value = match_cfg_line(options, str, &ac, &av, pw, host,
 		    original_host, remote_command, flags & SSHCONF_FINAL,
-		    want_final_pass, filename, linenum);
+		    flags & SSHCONF_NEVERMATCH, want_final_pass,
+		    filename, linenum);
 		if (value < 0) {
 			error("%.200s line %d: Bad Match condition", filename,
 			    linenum);
@@ -2494,6 +2503,12 @@ parse_pubkey_algos:
 			    filename, linenum, arg);
 			goto out;
 		}
+		if (*activep && opcode == oForwardAgent) {
+			/* Ignore the path if ForwardAgent was already set */
+			if (options->forward_agent != -1)
+				break;
+			options->forward_agent = 1;
+		}
 		if (*activep && *charptr == NULL)
 			*charptr = xstrdup(arg);
 		break;
@@ -2971,16 +2986,22 @@ fill_default_options(Options * options)
 		options->add_keys_to_agent_lifespan = 0;
 	}
 	if (options->num_identity_files == 0) {
-		add_identity_file(options, "~/", _PATH_SSH_CLIENT_ID_RSA, 0);
-		add_identity_file(options, "~/", _PATH_SSH_CLIENT_ID_ECDSA, 0);
+		add_identity_file(options, "~/",
+		    _PATH_SSH_CLIENT_ID_MLDSA44_ED25519, 0);
+		add_identity_file(options, "~/",
+		    _PATH_SSH_CLIENT_ID_MLDSA87_P384, 0);
+		add_identity_file(options, "~/",
+		    _PATH_SSH_CLIENT_ID_ECDSA384_SK, 0);
 		add_identity_file(options, "~/",
 		    _PATH_SSH_CLIENT_ID_ECDSA_SK, 0);
 		add_identity_file(options, "~/",
-		    _PATH_SSH_CLIENT_ID_ED25519, 0);
+		    _PATH_SSH_CLIENT_ID_ECDSA, 0);
 		add_identity_file(options, "~/",
 		    _PATH_SSH_CLIENT_ID_ED25519_SK, 0);
 		add_identity_file(options, "~/",
-		    _PATH_SSH_CLIENT_ID_MLDSA44_ED25519, 0);
+		    _PATH_SSH_CLIENT_ID_ED25519, 0);
+		add_identity_file(options, "~/",
+		    _PATH_SSH_CLIENT_ID_RSA, 0);
 	}
 	if (options->escape_char == -1)
 		options->escape_char = '~';
@@ -3490,8 +3511,29 @@ ssh_valid_hostname(const char *s)
 	if (*s == '-')
 		return 0;
 	for (i = 0; s[i] != 0; i++) {
-		if (strchr("'`\"$\\;&<>|(){},", s[i]) != NULL ||
+		if (strchr("'`\"$\\;&<>|(){},*?[]", s[i]) != NULL ||
 		    isspace((u_char)s[i]) || iscntrl((u_char)s[i]))
+			return 0;
+	}
+	return 1;
+}
+
+static int
+valid_ruser(const char *s, int allow_brackets)
+{
+	size_t i;
+	const char *bad = allow_brackets ?
+	    "'`\";&<>|(){}$\\*?" : "'`\";&<>|(){}$\\*?[]";
+
+	if (*s == '-')
+		return 0;
+	for (i = 0; s[i] != 0; i++) {
+		if (iscntrl((u_char)s[i]))
+			return 0;
+		if (strchr(bad, s[i]) != NULL)
+			return 0;
+		/* Disallow '-' after whitespace */
+		if (isspace((u_char)s[i]) && s[i + 1] == '-')
 			return 0;
 	}
 	return 1;
@@ -3500,20 +3542,7 @@ ssh_valid_hostname(const char *s)
 int
 ssh_valid_ruser(const char *s)
 {
-	size_t i;
-
-	if (*s == '-')
-		return 0;
-	for (i = 0; s[i] != 0; i++) {
-		if (iscntrl((u_char)s[i]))
-			return 0;
-		if (strchr("'`\";&<>|(){}$\\", s[i]) != NULL)
-			return 0;
-		/* Disallow '-' after whitespace */
-		if (isspace((u_char)s[i]) && s[i + 1] == '-')
-			return 0;
-	}
-	return 1;
+	return valid_ruser(s, 0);
 }
 
 int
@@ -3556,6 +3585,20 @@ parse_jump(const char *s, Options *o, int strict, int active)
 			}
 			if (tmp_user != NULL && !ssh_valid_ruser(tmp_user)) {
 				error_f("invalid username \"%s\"", tmp_user);
+				goto out;
+			}
+			/*
+			 * All but the last hop are retained verbatim in
+			 * jump_extra, so check the unparsed string too: it
+			 * may contain characters absent from the parsed
+			 * user and host, e.g. URI connection params.
+			 * Allow brackets for IPv6 literals (tmp_user and
+			 * tmp_host already reject them inside usernames
+			 * and hostnames).
+			 */
+			if (!valid_ruser(cp, 1)) {
+				error_f("invalid jump specification \"%s\"",
+				    cp);
 				goto out;
 			}
 		}

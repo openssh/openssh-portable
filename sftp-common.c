@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-common.c,v 1.38 2026/10/30 02:28:56 djm Exp $ */
+/* $OpenBSD: sftp-common.c,v 1.40 2026/11/29 09:01:50 djm Exp $ */
 /*
  * Copyright (c) 2001 Markus Friedl.  All rights reserved.
  * Copyright (c) 2001 Damien Miller.  All rights reserved.
@@ -139,9 +139,12 @@ decode_attrib(struct sshbuf *b, Attrib *a)
 		if (count > 0x100000)
 			return SSH_ERR_INVALID_FORMAT;
 		for (i = 0; i < count; i++) {
-			if ((r = sshbuf_get_cstring(b, &type, NULL)) != 0 ||
-			    (r = sshbuf_get_string(b, &data, &dlen)) != 0)
+			if ((r = sshbuf_get_cstring(b, &type, NULL)) != 0)
 				return r;
+			if ((r = sshbuf_get_string(b, &data, &dlen)) != 0) {
+				free(type);
+				return r;
+			}
 			debug3("Got file attribute \"%.100s\" len %zu",
 			    type, dlen);
 			free(type);
@@ -209,6 +212,9 @@ fx2txt(int status)
 	/* NOTREACHED */
 }
 
+/* Maximum length of the user and group names shown by ls_file() */
+#define LS_NAME_MAX	255
+
 /*
  * drwxr-xr-x    5 markus   markus       1024 Jan 13 18:39 .ssh
  */
@@ -216,7 +222,7 @@ char *
 ls_file(const char *name, const struct stat *st, int remote, int si_units,
     const char *user, const char *group)
 {
-	int ulen, glen, sz = 0;
+	int sz = 0;
 	struct tm *ltime = localtime(&st->st_mtime);
 	char buf[1024], lc[8], mode[11+1], tbuf[12+1], ubuf[11+1], gbuf[11+1];
 	char sbuf[FMT_SCALED_STRSIZE];
@@ -248,18 +254,20 @@ ls_file(const char *name, const struct stat *st, int remote, int si_units,
 	}
 	if (sz == 0)
 		tbuf[0] = '\0';
-	ulen = MAXIMUM(strlen(user), 8);
-	glen = MAXIMUM(strlen(group), 8);
+	/*
+	 * Remote user and group names are supplied by the server and may be
+	 * very long; limit how much of them is formatted for each file.
+	 */
 	if (si_units) {
 		if ((unsigned long long)st->st_size > LLONG_MAX ||
 		    fmt_scaled((long long)st->st_size, sbuf) != 0)
 			strlcpy(sbuf, "error", sizeof(sbuf));
-		snprintf(buf, sizeof buf, "%s %3s %-*s %-*s %8s %s %s",
-		    mode, lc, ulen, user, glen, group,
+		snprintf(buf, sizeof buf, "%s %3s %-8.*s %-8.*s %8s %s %s",
+		    mode, lc, LS_NAME_MAX, user, LS_NAME_MAX, group,
 		    sbuf, tbuf, name);
 	} else {
-		snprintf(buf, sizeof buf, "%s %3s %-*s %-*s %8llu %s %s",
-		    mode, lc, ulen, user, glen, group,
+		snprintf(buf, sizeof buf, "%s %3s %-8.*s %-8.*s %8llu %s %s",
+		    mode, lc, LS_NAME_MAX, user, LS_NAME_MAX, group,
 		    (unsigned long long)st->st_size, tbuf, name);
 	}
 	return xstrdup(buf);

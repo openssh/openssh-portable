@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-agent.c,v 1.336 2026/10/30 07:18:18 djm Exp $ */
+/* $OpenBSD: ssh-agent.c,v 1.349 2026/12/20 08:01:44 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -104,6 +104,8 @@
 #define AGENT_MAX_DEST_CONSTRAINT_KEYS	16384
 /* Maximum number of associated certificate constraints to accept on a key */
 #define AGENT_MAX_EXT_CERTS		1024
+/* Maximum number of identities to hold; cf. MAX_AGENT_IDENTITIES in authfd.c */
+#define AGENT_MAX_IDENTITIES		2048
 /* Max length of username constraint */
 #define AGENT_USER_CONSTRAINT_MAX_LEN	256
 
@@ -134,6 +136,7 @@ typedef struct socket_entry {
 	size_t nsession_ids;
 	struct hostkey_sid *session_ids;
 	int session_bind_attempted;
+	int session_bind_failed;
 } SocketEntry;
 
 u_int sockets_alloc = 0;
@@ -180,10 +183,11 @@ static char *socket_dirspec;
 static char *allowed_providers;
 
 /*
- * Allows PKCS11 providers or SK keys that use non-internal providers to
- * be added over a remote connection (identified by session-bind@openssh.com).
+ * Allows PKCS11 providers or SK keys to be added over a remote connection
+ * (identified by session-bind@openssh.com).
  */
-static int remote_add_provider;
+static int remote_add_p11;
+static int remote_add_fido;
 
 /* locking */
 #define LOCK_SIZE	32
@@ -372,12 +376,15 @@ match_key_hop(const char *tag, const struct sshkey *key,
 	if (key == NULL)
 		return -1;
 	/* XXX logspam */
-	if ((fp = sshkey_fingerprint(key, SSH_FP_HASH_DEFAULT,
-	    SSH_FP_DEFAULT)) == NULL)
-		fatal_f("fingerprint failed");
-	debug3_f("%s: entering hostname %s, requested key %s %s, %u keys avail",
-	    tag, hostname, sshkey_type(key), fp, dch->nkeys);
-	free(fp);
+	if (log_level_get() >= SYSLOG_LEVEL_DEBUG3) {
+		if ((fp = sshkey_fingerprint(key, SSH_FP_HASH_DEFAULT,
+		    SSH_FP_DEFAULT)) == NULL)
+			fatal_f("fingerprint failed");
+		debug3_f("%s: entering hostname %s, requested key %s %s, "
+		    "%u keys avail", tag, hostname, sshkey_type(key), fp,
+		    dch->nkeys);
+		free(fp);
+	}
 	for (i = 0; i < dch->nkeys; i++) {
 		if (dch->keys[i] == NULL)
 			return -1;
@@ -490,7 +497,7 @@ identity_permitted(Identity *id, SocketEntry *e, char *user,
 	    e->nsession_ids, id->ndest_constraints);
 	if (id->ndest_constraints == 0)
 		return 0; /* unconstrained */
-	if (e->session_bind_attempted && e->nsession_ids == 0) {
+	if (e->session_bind_failed) {
 		error_f("previous session bind failed on socket");
 		return -1;
 	}
@@ -505,22 +512,24 @@ identity_permitted(Identity *id, SocketEntry *e, char *user,
 		if (hks->key == NULL)
 			fatal_f("internal error: no bound key");
 		/* XXX remove logspam */
-		fp1 = fp2 = NULL;
-		if (fromkey != NULL &&
-		    (fp1 = sshkey_fingerprint(fromkey, SSH_FP_HASH_DEFAULT,
-		    SSH_FP_DEFAULT)) == NULL)
-			fatal_f("fingerprint failed");
-		if ((fp2 = sshkey_fingerprint(hks->key, SSH_FP_HASH_DEFAULT,
-		    SSH_FP_DEFAULT)) == NULL)
-			fatal_f("fingerprint failed");
-		debug3_f("socketentry fd=%d, entry %zu %s, "
-		    "from hostkey %s %s to user %s hostkey %s %s",
-		    e->fd, i, hks->forwarded ? "FORWARD" : "AUTH",
-		    fromkey ? sshkey_type(fromkey) : "(ORIGIN)",
-		    fromkey ? fp1 : "", user ? user : "(ANY)",
-		    sshkey_type(hks->key), fp2);
-		free(fp1);
-		free(fp2);
+		if (log_level_get() >= SYSLOG_LEVEL_DEBUG3) {
+			fp1 = fp2 = NULL;
+			if (fromkey != NULL &&
+			    (fp1 = sshkey_fingerprint(fromkey,
+			    SSH_FP_HASH_DEFAULT, SSH_FP_DEFAULT)) == NULL)
+				fatal_f("fingerprint failed");
+			if ((fp2 = sshkey_fingerprint(hks->key,
+			    SSH_FP_HASH_DEFAULT, SSH_FP_DEFAULT)) == NULL)
+				fatal_f("fingerprint failed");
+			debug3_f("socketentry fd=%d, entry %zu %s, "
+			    "from hostkey %s %s to user %s hostkey %s %s",
+			    e->fd, i, hks->forwarded ? "FORWARD" : "AUTH",
+			    fromkey ? sshkey_type(fromkey) : "(ORIGIN)",
+			    fromkey ? fp1 : "", user ? user : "(ANY)",
+			    sshkey_type(hks->key), fp2);
+			free(fp1);
+			free(fp2);
+		}
 		/*
 		 * Record the hostnames for the initial forwarding and
 		 * the final destination.
@@ -674,14 +683,16 @@ process_request_identities(SocketEntry *e)
 	if ((msg = sshbuf_new()) == NULL || (keys = sshbuf_new()) == NULL)
 		fatal_f("sshbuf_new failed");
 	TAILQ_FOREACH(id, &idtab->idlist, next) {
-		if ((fp = sshkey_fingerprint(id->key, SSH_FP_HASH_DEFAULT,
-		    SSH_FP_DEFAULT)) == NULL)
-			fatal_f("fingerprint failed");
-		debug_f("key %u / %u: %s %s", i++, idtab->nentries,
-		    sshkey_ssh_name(id->key), fp);
-		dump_dest_constraints(__func__,
-		    id->dest_constraints, id->ndest_constraints);
-		free(fp);
+		if (log_level_get() >= SYSLOG_LEVEL_DEBUG1) {
+			if ((fp = sshkey_fingerprint(id->key,
+			    SSH_FP_HASH_DEFAULT, SSH_FP_DEFAULT)) == NULL)
+				fatal_f("fingerprint failed");
+			debug_f("key %u / %u: %s %s", i++, idtab->nentries,
+			    sshkey_ssh_name(id->key), fp);
+			dump_dest_constraints(__func__,
+			    id->dest_constraints, id->ndest_constraints);
+			free(fp);
+		}
 		/* identity not visible, don't include in response */
 		if (identity_permitted(id, e, NULL, NULL, NULL) != 0)
 			continue;
@@ -1076,6 +1087,13 @@ remove_all_identities(void)
 {
 	Identity *id;
 
+	/*
+	 * This function intentionally removes all identities without regard
+	 * for constraints, local vs remote or key confirmation as this is
+	 * the safest option in cases where the user must remove keys quickly.
+	 * See RFC9987 section 5.4 for more discussion.
+	 */
+
 	debug2_f("entering");
 	/* Loop over all identities and clear the keys. */
 	for (id = TAILQ_FIRST(&idtab->idlist); id;
@@ -1095,6 +1113,17 @@ process_remove_all_identities(SocketEntry *e)
 
 	/* Send success. */
 	send_status(e, 1);
+}
+
+/* removes all keys if a signal has asked for that */
+static void
+check_keydrop(void)
+{
+	if (!signalled_keydrop)
+		return;
+	logit("signal %d received; removing all keys", (int)signalled_keydrop);
+	remove_all_identities();
+	signalled_keydrop = 0;
 }
 
 /* removes expired keys and returns number of seconds until the next expiry */
@@ -1164,14 +1193,16 @@ parse_dest_constraint_hop(struct sshbuf *b, struct dest_constraint_hop *dch)
 		if ((r = sshkey_froms(b, &k)) != 0 ||
 		    (r = sshbuf_get_u8(b, &key_is_ca)) != 0)
 			goto out;
-		if ((fp = sshkey_fingerprint(k, SSH_FP_HASH_DEFAULT,
-		    SSH_FP_DEFAULT)) == NULL)
-			fatal_f("fingerprint failed");
-		debug3_f("%s%s%s: adding %skey %s %s",
-		    dch->user == NULL ? "" : dch->user,
-		    dch->user == NULL ? "" : "@",
-		    dch->hostname, key_is_ca ? "CA " : "", sshkey_type(k), fp);
-		free(fp);
+		if (log_level_get() >= SYSLOG_LEVEL_DEBUG3) {
+			if ((fp = sshkey_fingerprint(k, SSH_FP_HASH_DEFAULT,
+			    SSH_FP_DEFAULT)) == NULL)
+				fatal_f("fingerprint failed");
+			debug3_f("%s%s%s: adding %skey %s %s",
+			    dch->user == NULL ? "" : dch->user,
+			    dch->user == NULL ? "" : "@", dch->hostname,
+			    key_is_ca ? "CA " : "", sshkey_type(k), fp);
+			free(fp);
+		}
 		dch->keys[dch->nkeys] = k;
 		dch->key_is_ca[dch->nkeys] = key_is_ca != 0;
 		dch->nkeys++;
@@ -1418,6 +1449,20 @@ process_add_identity(SocketEntry *e)
 	}
 	dump_dest_constraints(__func__, dest_constraints, ndest_constraints);
 
+	if (sshkey_is_sk(k)) {
+		/* useless without a provider */
+		if (sk_provider == NULL) {
+			error("Cannot add %s key without provider",
+			    sshkey_type(k));
+			goto out;
+		}
+		if (socket_is_remote(e) && !remote_add_fido) {
+			verbose("failed add of SK provider \"%.100s\": "
+			    "remote addition of authenticator-hosted keys "
+			    "is disabled", sk_provider);
+			goto out;
+		}
+	}
 	if (sk_provider != NULL) {
 		if (!sshkey_is_sk(k)) {
 			error("Cannot add provider: %s is not an "
@@ -1427,12 +1472,6 @@ process_add_identity(SocketEntry *e)
 		if (strcasecmp(sk_provider, "internal") == 0) {
 			debug_f("internal provider");
 		} else {
-			if (socket_is_remote(e) && !remote_add_provider) {
-				verbose("failed add of SK provider \"%.100s\": "
-				    "remote addition of providers is disabled",
-				    sk_provider);
-				goto out;
-			}
 			if (realpath(sk_provider, canonical_provider) == NULL) {
 				verbose("failed provider \"%.100s\": "
 				    "realpath: %s", sk_provider,
@@ -1461,6 +1500,10 @@ process_add_identity(SocketEntry *e)
 	if (lifetime && !death)
 		death = monotime() + lifetime;
 	if ((id = lookup_identity(k)) == NULL) {
+		if (idtab->nentries >= AGENT_MAX_IDENTITIES) {
+			error_f("too many identities");
+			goto out;
+		}
 		id = xcalloc(1, sizeof(Identity));
 		TAILQ_INSERT_TAIL(&idtab->idlist, id, next);
 		/* Increment the number of identities. */
@@ -1472,6 +1515,8 @@ process_add_identity(SocketEntry *e)
 		/* key state might have been updated */
 		sshkey_free(id->key);
 		free(id->comment);
+		free(id->provider);
+		id->provider = NULL;
 		free(id->sk_provider);
 		free_dest_constraints(id->dest_constraints,
 		    id->ndest_constraints);
@@ -1517,6 +1562,13 @@ process_lock_agent(SocketEntry *e, int lock)
 	u_char passwdhash[LOCK_SIZE];
 	static u_int fail_count = 0;
 	size_t pwlen;
+
+	/*
+	 * We are prepared to lock the agent regardless of local vs remove
+	 * or destination constraints as fail-closed behaviour is safer than
+	 * the risk of key exposure by a user who was unable to lock their
+	 * agent when they needed to in a hurry.
+	 */
 
 	debug2_f("entering");
 	/*
@@ -1577,27 +1629,41 @@ no_identities(SocketEntry *e)
 }
 
 #ifdef ENABLE_PKCS11
-/* Add an identity to idlist; takes ownership of 'key' and 'comment' */
-static void
-add_p11_identity(struct sshkey *key, char *comment, const char *provider,
-    time_t death, u_int confirm, struct dest_constraint *dest_constraints,
-    size_t ndest_constraints)
+/* Add or update an identity in idlist; takes ownership of 'key' and 'comment' */
+static int
+add_p11_identity(SocketEntry *e, struct sshkey *key, char *comment,
+    const char *provider, time_t death, u_int confirm,
+    struct dest_constraint *dest_constraints, size_t ndest_constraints)
 {
 	Identity *id;
 
-	if (lookup_identity(key) != NULL) {
-		sshkey_free(key);
-		free(comment);
-		return;
+	if ((id = lookup_identity(key)) != NULL) {
+		/* identity not visible, do not update */
+		if (identity_permitted(id, e, NULL, NULL, NULL) != 0)
+			goto fail; /* error already logged */
 	}
 	if (check_dest_constraint_space(dest_constraints, ndest_constraints,
-	    NULL) != 0) {
+	    id) != 0) {
 		error_f("too many destination constraint hostkeys loaded");
-		sshkey_free(key);
-		free(comment);
-		return;
+		goto fail;
 	}
-	id = xcalloc(1, sizeof(Identity));
+	if (id == NULL) {
+		if (idtab->nentries >= AGENT_MAX_IDENTITIES) {
+			error_f("too many identities");
+			goto fail;
+		}
+		id = xcalloc(1, sizeof(Identity));
+		TAILQ_INSERT_TAIL(&idtab->idlist, id, next);
+		idtab->nentries++;
+	} else {
+		sshkey_free(id->key);
+		free(id->comment);
+		free(id->provider);
+		free(id->sk_provider);
+		id->sk_provider = NULL;
+		free_dest_constraints(id->dest_constraints,
+		    id->ndest_constraints);
+	}
 	id->key = key;
 	id->comment = comment;
 	id->provider = xstrdup(provider);
@@ -1606,8 +1672,11 @@ add_p11_identity(struct sshkey *key, char *comment, const char *provider,
 	id->dest_constraints = dup_dest_constraints(dest_constraints,
 	    ndest_constraints);
 	id->ndest_constraints = ndest_constraints;
-	TAILQ_INSERT_TAIL(&idtab->idlist, id, next);
-	idtab->nentries++;
+	return 0;
+ fail:
+	sshkey_free(key);
+	free(comment);
+	return -1;
 }
 
 static void
@@ -1615,7 +1684,7 @@ process_add_smartcard_key(SocketEntry *e)
 {
 	char *provider = NULL, *pin = NULL, canonical_provider[PATH_MAX];
 	char **comments = NULL;
-	int r, i, count = 0, success = 0, confirm = 0;
+	int r, i, count = 0, success = 0, failed = 0, confirm = 0;
 	u_int seconds = 0;
 	time_t death = 0;
 	struct sshkey **keys = NULL, *k;
@@ -1637,7 +1706,7 @@ process_add_smartcard_key(SocketEntry *e)
 		goto send;
 	}
 	dump_dest_constraints(__func__, dest_constraints, ndest_constraints);
-	if (socket_is_remote(e) && !remote_add_provider) {
+	if (socket_is_remote(e) && !remote_add_p11) {
 		verbose("failed PKCS#11 add of \"%.100s\": remote addition of "
 		    "providers is disabled", provider);
 		goto send;
@@ -1669,20 +1738,23 @@ process_add_smartcard_key(SocketEntry *e)
 				continue;
 			if (pkcs11_make_cert(keys[i], certs[j], &k) != 0)
 				continue;
-			add_p11_identity(k, xstrdup(comments[i]),
+			if (add_p11_identity(e, k, xstrdup(comments[i]),
 			    canonical_provider, death, confirm,
-			    dest_constraints, ndest_constraints);
-			success = 1;
+			    dest_constraints, ndest_constraints) == 0)
+				success = 1;
+			else
+				failed = 1;
 		}
-		if (!cert_only && lookup_identity(keys[i]) == NULL) {
-			add_p11_identity(keys[i], comments[i],
+		if (!cert_only) {
+			if (add_p11_identity(e, keys[i], comments[i],
 			    canonical_provider, death, confirm,
-			    dest_constraints, ndest_constraints);
+			    dest_constraints, ndest_constraints) == 0)
+				success = 1;
+			else
+				failed = 1;
 			keys[i] = NULL;		/* transferred */
 			comments[i] = NULL;	/* transferred */
-			success = 1;
 		}
-		/* XXX update constraints for existing keys */
 		sshkey_free(keys[i]);
 		free(comments[i]);
 	}
@@ -1695,7 +1767,7 @@ send:
 	for (j = 0; j < ncerts; j++)
 		sshkey_free(certs[j]);
 	free(certs);
-	send_status(e, success);
+	send_status(e, success && !failed);
 }
 
 static void
@@ -1713,7 +1785,7 @@ process_remove_smartcard_key(SocketEntry *e)
 	}
 	free(pin);
 
-	if (socket_is_remote(e) && !remote_add_provider) {
+	if (socket_is_remote(e) && !remote_add_p11) {
 		verbose("failed PKCS#11 remove of \"%.100s\": remote removal of "
 		    "providers is disabled", provider);
 		goto send;
@@ -1772,6 +1844,7 @@ process_ext_session_bind(SocketEntry *e)
 	}
 	if (sshbuf_len(sid) > AGENT_MAX_SID_LEN) {
 		error_f("session ID too long");
+		r = -1;
 		goto out;
 	}
 	if ((fp = sshkey_fingerprint(key, SSH_FP_HASH_DEFAULT,
@@ -1831,6 +1904,13 @@ process_ext_session_bind(SocketEntry *e)
 	/* success */
 	r = 0;
  out:
+	/*
+	 * A failed bind is final: the hop it described is missing from
+	 * session_ids, so later binds cannot be trusted to describe the
+	 * path from the origin.
+	 */
+	if (r != 0)
+		e->session_bind_failed = 1;
 	free(fp);
 	sshkey_free(key);
 	sshbuf_free(sid);
@@ -1941,6 +2021,15 @@ process_message(u_int socknum)
 	}
 
 	debug_f("socket %u (fd=%d) type %d", socknum, e->fd, type);
+
+	/*
+	 * Requests served earlier in this pass of the main loop may have
+	 * taken a long time (e.g. slow signatures or confirmation dialogs).
+	 * Don't let this one use keys that have expired or that we were
+	 * told to drop in the meantime.
+	 */
+	check_keydrop();
+	(void) reaper();
 
 	/* check whether agent is locked */
 	if (locked && type != SSH_AGENTC_UNLOCK) {
@@ -2074,6 +2163,27 @@ handle_socket_read(u_int socknum)
 	return 0;
 }
 
+/*
+ * Process buffered requests from a client, stopping once a max size reply's
+ * worth of output is queued for it. Processing resumes from
+ * handle_conn_write() once the client has read some of its replies, so a
+ * client that does not read them cannot make us queue more than one reply
+ * beyond that.
+ */
+static int
+process_pending(u_int socknum)
+{
+	int r;
+
+	while (sshbuf_len(sockets[socknum].output) < AGENT_MAX_LEN) {
+		if ((r = process_message(socknum)) == -1)
+			return -1;
+		else if (r == 0)
+			break;
+	}
+	return 0;
+}
+
 static int
 handle_conn_read(u_int socknum)
 {
@@ -2093,13 +2203,7 @@ handle_conn_read(u_int socknum)
 	if ((r = sshbuf_put(sockets[socknum].input, buf, len)) != 0)
 		fatal_fr(r, "compose");
 	explicit_bzero(buf, sizeof(buf));
-	for (;;) {
-		if ((r = process_message(socknum)) == -1)
-			return -1;
-		else if (r == 0)
-			break;
-	}
-	return 0;
+	return process_pending(socknum);
 }
 
 static int
@@ -2123,7 +2227,8 @@ handle_conn_write(u_int socknum)
 	}
 	if ((r = sshbuf_consume(sockets[socknum].output, len)) != 0)
 		fatal_fr(r, "consume");
-	return 0;
+	/* Client is reading replies; serve requests queued while it wasn't */
+	return process_pending(socknum);
 }
 
 static void
@@ -2214,6 +2319,9 @@ prepare_poll(struct pollfd **pfdp, size_t *npfdp, struct timespec *timeoutp, u_i
 			if (npfd > maxfds) {
 				debug3("out of fds (active %zu >= limit %u); "
 				    "skipping arming listener", npfd, maxfds);
+				pfd[j].fd = -1;
+				pfd[j].revents = pfd[j].events = 0;
+				j++;
 				break;
 			}
 			pfd[j].fd = sockets[i].fd;
@@ -2224,17 +2332,19 @@ prepare_poll(struct pollfd **pfdp, size_t *npfdp, struct timespec *timeoutp, u_i
 		case AUTH_CONNECTION:
 			pfd[j].fd = sockets[i].fd;
 			pfd[j].revents = 0;
+			pfd[j].events = 0;
 			/*
 			 * Only prepare to read if we can handle a full-size
-			 * input read buffer and enqueue a max size reply..
+			 * input read buffer and the client has been reading
+			 * its replies (see process_pending()).
 			 */
-			if ((r = sshbuf_check_reserve(sockets[i].input,
-			    AGENT_RBUF_LEN)) == 0 &&
-			    (r = sshbuf_check_reserve(sockets[i].output,
-			    AGENT_MAX_LEN)) == 0)
-				pfd[j].events = POLLIN;
-			else if (r != SSH_ERR_NO_BUFFER_SPACE)
-				fatal_fr(r, "reserve");
+			if (sshbuf_len(sockets[i].output) < AGENT_MAX_LEN) {
+				if ((r = sshbuf_check_reserve(sockets[i].input,
+				    AGENT_RBUF_LEN)) == 0)
+					pfd[j].events = POLLIN;
+				else if (r != SSH_ERR_NO_BUFFER_SPACE)
+					fatal_fr(r, "reserve");
+			}
 			if (sshbuf_len(sockets[i].output) > 0)
 				pfd[j].events |= POLLOUT;
 			j++;
@@ -2385,8 +2495,10 @@ main(int ac, char **av)
 		case 'O':
 			if (strcmp(optarg, "no-restrict-websafe") == 0)
 				restrict_websafe = 0;
+			else if (strcmp(optarg, "allow-remote-fido") == 0)
+				remote_add_fido = 1;
 			else if (strcmp(optarg, "allow-remote-pkcs11") == 0)
-				remote_add_provider = 1;
+				remote_add_p11 = 1;
 			else if ((ccp = strprefix(optarg,
 			    "websafe-allow=", 0)) != NULL) {
 				if (websafe_allowlist != NULL)
@@ -2711,12 +2823,7 @@ skip:
 			cleanup_exit((signalled_exit == SIGTERM &&
 			    socket_activated) ? 0 : 2);
 		}
-		if (signalled_keydrop) {
-			logit("signal %d received; removing all keys",
-			    (int)signalled_keydrop);
-			remove_all_identities();
-			signalled_keydrop = 0;
-		}
+		check_keydrop();
 		ptimeout_init(&timeout);
 		prepare_poll(&pfd, &npfd, &timeout, maxfds);
 		result = ppoll(pfd, npfd, ptimeout_get_tsp(&timeout), &osigset);

@@ -1,4 +1,4 @@
-/* 	$OpenBSD: test_sshkey.c,v 1.35 2026/10/30 01:37:30 djm Exp $ */
+/* 	$OpenBSD: test_sshkey.c,v 1.40 2026/12/19 16:43:45 markus Exp $ */
 /*
  * Regress test for sshkey.h key management API
  *
@@ -292,6 +292,16 @@ sshkey_tests(void)
 	TEST_DONE();
 
 #ifdef WITH_OPENSSL
+	TEST_START("new/free KEY_MLDSA87_P384");
+	k1 = sshkey_new(KEY_MLDSA87_P384);
+	ASSERT_PTR_NE(k1, NULL);
+	ASSERT_PTR_EQ(k1->mldsa87_sk, NULL);
+	ASSERT_PTR_EQ(k1->mldsa87_pk, NULL);
+	ASSERT_PTR_EQ(k1->pkey, NULL);
+	sshkey_free(k1);
+	k1 = NULL;
+	TEST_DONE();
+
 	TEST_START("generate KEY_RSA too small modulus");
 	ASSERT_INT_EQ(sshkey_generate(KEY_RSA, 128, &k1),
 	    SSH_ERR_KEY_LENGTH);
@@ -356,6 +366,17 @@ sshkey_tests(void)
 	TEST_DONE();
 
 #ifdef WITH_OPENSSL
+	TEST_START("generate KEY_MLDSA87_P384");
+	ASSERT_INT_EQ(sshkey_generate(KEY_MLDSA87_P384, 0, &k1), 0);
+	ASSERT_PTR_NE(k1, NULL);
+	ASSERT_INT_EQ(k1->type, KEY_MLDSA87_P384);
+	ASSERT_PTR_NE(k1->mldsa87_pk, NULL);
+	ASSERT_PTR_NE(k1->mldsa87_sk, NULL);
+	ASSERT_PTR_NE(k1->pkey, NULL);
+	sshkey_free(k1);
+	k1 = NULL;
+	TEST_DONE();
+
 	TEST_START("demote KEY_RSA");
 	ASSERT_INT_EQ(sshkey_from_private(kr, &k1), 0);
 	ASSERT_PTR_NE(k1, NULL);
@@ -427,6 +448,33 @@ sshkey_tests(void)
 	TEST_DONE();
 
 #ifdef WITH_OPENSSL
+	TEST_START("demote KEY_MLDSA87_P384");
+	ASSERT_INT_EQ(sshkey_generate(KEY_MLDSA87_P384, 0, &k2), 0);
+	ASSERT_INT_EQ(sshkey_from_private(k2, &k1), 0);
+	ASSERT_PTR_NE(k1, NULL);
+	ASSERT_PTR_NE(k2, k1);
+	ASSERT_INT_EQ(k1->type, KEY_MLDSA87_P384);
+	ASSERT_PTR_NE(k1->mldsa87_pk, NULL);
+	ASSERT_PTR_EQ(k1->mldsa87_sk, NULL);
+	ASSERT_PTR_NE(k1->pkey, NULL);
+	ASSERT_PTR_NE(EVP_PKEY_get0_EC_KEY(k1->pkey), NULL);
+	ASSERT_PTR_EQ(EC_KEY_get0_private_key(EVP_PKEY_get0_EC_KEY(k1->pkey)),
+	    NULL);
+	TEST_DONE();
+
+	TEST_START("equal KEY_MLDSA87_P384/demoted KEY_MLDSA87_P384");
+	ASSERT_INT_EQ(sshkey_equal(k2, k1), 1);
+	sshkey_free(k1);
+	sshkey_free(k2);
+	k1 = k2 = NULL;
+	ASSERT_INT_EQ(sshkey_generate(KEY_MLDSA87_P384, 0, &k1), 0);
+	ASSERT_INT_EQ(sshkey_generate(KEY_MLDSA87_P384, 0, &k2), 0);
+	ASSERT_INT_EQ(sshkey_equal(k2, k1), 0);
+	sshkey_free(k1);
+	sshkey_free(k2);
+	k1 = k2 = NULL;
+	TEST_DONE();
+
 	TEST_START("equal mismatched key types");
 	ASSERT_INT_EQ(sshkey_equal(kd, kr), 0);
 	ASSERT_INT_EQ(sshkey_equal(kd, ke), 0);
@@ -557,6 +605,50 @@ sshkey_tests(void)
 	TEST_DONE();
 
 #ifdef WITH_OPENSSL
+	TEST_START("certify key MLDSA87-P384");
+	ASSERT_INT_EQ(sshkey_load_public(
+	    test_data_file("mldsa87_p384_1.pub"), &k1, NULL), 0);
+	k2 = get_private("mldsa87_p384_2");
+	ASSERT_INT_EQ(sshkey_to_certified(k1), 0);
+	ASSERT_PTR_NE(k1->cert, NULL);
+	k1->cert->type = SSH2_CERT_TYPE_USER;
+	k1->cert->serial = 1234;
+	k1->cert->key_id = strdup("estragon");
+	ASSERT_PTR_NE(k1->cert->key_id, NULL);
+	k1->cert->principals = calloc(4, sizeof(*k1->cert->principals));
+	ASSERT_PTR_NE(k1->cert->principals, NULL);
+	k1->cert->principals[0] = strdup("estragon");
+	k1->cert->principals[1] = strdup("vladimir");
+	k1->cert->principals[2] = strdup("pozzo");
+	k1->cert->principals[3] = strdup("lucky");
+	ASSERT_PTR_NE(k1->cert->principals[0], NULL);
+	ASSERT_PTR_NE(k1->cert->principals[1], NULL);
+	ASSERT_PTR_NE(k1->cert->principals[2], NULL);
+	ASSERT_PTR_NE(k1->cert->principals[3], NULL);
+	k1->cert->nprincipals = 4;
+	k1->cert->valid_after = 0;
+	k1->cert->valid_before = (uint64_t)-1;
+	sshbuf_free(k1->cert->critical);
+	k1->cert->critical = sshbuf_new();
+	ASSERT_PTR_NE(k1->cert->critical, NULL);
+	sshbuf_free(k1->cert->extensions);
+	k1->cert->extensions = sshbuf_new();
+	ASSERT_PTR_NE(k1->cert->extensions, NULL);
+	put_opt(k1->cert->critical, "force-command", "/usr/bin/true");
+	put_opt(k1->cert->critical, "source-address", "127.0.0.1");
+	put_opt(k1->cert->extensions, "permit-X11-forwarding", NULL);
+	put_opt(k1->cert->extensions, "permit-agent-forwarding", NULL);
+	ASSERT_INT_EQ(sshkey_from_private(k2, &k1->cert->signature_key), 0);
+	ASSERT_INT_EQ(sshkey_certify(k1, k2, NULL, NULL, NULL), 0);
+	ASSERT_INT_EQ(sshkey_putb(k1, b), 0);
+	ASSERT_INT_EQ(sshkey_from_blob(sshbuf_ptr(b), sshbuf_len(b), &k3), 0);
+	sshkey_free(k1);
+	sshkey_free(k2);
+	sshkey_free(k3);
+	k1 = k2 = k3 = NULL;
+	sshbuf_reset(b);
+	TEST_DONE();
+
 	TEST_START("sign and verify RSA");
 	k1 = get_private("rsa_1");
 	ASSERT_INT_EQ(sshkey_load_public(test_data_file("rsa_2.pub"), &k2,
@@ -620,6 +712,16 @@ sshkey_tests(void)
 	TEST_DONE();
 
 #ifdef WITH_OPENSSL
+	TEST_START("sign and verify MLDSA87-P384");
+	k1 = get_private("mldsa87_p384_1");
+	ASSERT_INT_EQ(sshkey_load_public(
+	    test_data_file("mldsa87_p384_2.pub"), &k2, NULL), 0);
+	signature_tests(k1, k2, NULL);
+	sshkey_free(k1);
+	sshkey_free(k2);
+	k1 = k2 = NULL;
+	TEST_DONE();
+
 	TEST_START("nested certificate");
 	ASSERT_INT_EQ(sshkey_load_cert(test_data_file("rsa_1"), &k1), 0);
 	ASSERT_INT_EQ(sshkey_load_public(test_data_file("rsa_1.pub"), &k2,
@@ -663,6 +765,140 @@ sshkey_tests(void)
 	k1 = k2 = k3 = NULL;
 	sshbuf_free(b);
 	TEST_DONE();
+
+#ifdef ENABLE_SK
+	TEST_START("ECDSA384-SK properties and helpers");
+	k1 = sshkey_new(KEY_ECDSA_P384_SK);
+	ASSERT_PTR_NE(k1, NULL);
+	ASSERT_INT_EQ(sshkey_is_sk(k1), 1);
+	ASSERT_INT_EQ(sshkey_type_plain(k1->type), KEY_ECDSA_P384_SK);
+	ASSERT_INT_EQ(sshkey_to_certified(k1), 0);
+	ASSERT_INT_EQ(k1->type, KEY_ECDSA_P384_SK_CERT);
+	ASSERT_INT_EQ(sshkey_is_sk(k1), 1);
+	ASSERT_INT_EQ(sshkey_type_plain(k1->type), KEY_ECDSA_P384_SK);
+	ASSERT_INT_EQ(sshkey_drop_cert(k1), 0);
+	ASSERT_INT_EQ(k1->type, KEY_ECDSA_P384_SK);
+	sshkey_free(k1);
+	k1 = NULL;
+	ASSERT_INT_EQ(sshkey_type_from_name(
+	    "sk-ecdsa-sha2-nistp384@openssh.com"), KEY_ECDSA_P384_SK);
+	ASSERT_INT_EQ(sshkey_type_from_name(
+	    "sk-ecdsa-sha2-nistp384-cert-v01@openssh.com"),
+	    KEY_ECDSA_P384_SK_CERT);
+	ASSERT_INT_EQ(sshkey_type_from_shortname("ecdsa384-sk"),
+	    KEY_ECDSA_P384_SK);
+	ASSERT_INT_EQ(sshkey_load_public(test_data_file("ecdsa384_sk1.pub"),
+	    &k1, NULL), 0);
+	ASSERT_U_INT_EQ(sshkey_size(k1), 384);
+	ASSERT_INT_EQ(sshkey_is_sk(k1), 1);
+	ASSERT_STRING_EQ(sshkey_type(k1), "ECDSA384-SK");
+	ASSERT_STRING_EQ(sshkey_ssh_name(k1),
+	    "sk-ecdsa-sha2-nistp384@openssh.com");
+	ASSERT_STRING_EQ(sshkey_ssh_name_plain(k1),
+	    "sk-ecdsa-sha2-nistp384@openssh.com");
+	ASSERT_INT_EQ(sshkey_to_certified(k1), 0);
+	ASSERT_U_INT_EQ(sshkey_size(k1), 384);
+	ASSERT_INT_EQ(sshkey_is_sk(k1), 1);
+	ASSERT_STRING_EQ(sshkey_type(k1), "ECDSA384-SK-CERT");
+	ASSERT_STRING_EQ(sshkey_ssh_name(k1),
+	    "sk-ecdsa-sha2-nistp384-cert-v01@openssh.com");
+	ASSERT_STRING_EQ(sshkey_ssh_name_plain(k1),
+	    "sk-ecdsa-sha2-nistp384@openssh.com");
+	ASSERT_INT_EQ(sshkey_drop_cert(k1), 0);
+	ASSERT_U_INT_EQ(sshkey_size(k1), 384);
+	ASSERT_STRING_EQ(sshkey_type(k1), "ECDSA384-SK");
+	sshkey_free(k1);
+	k1 = NULL;
+	ASSERT_INT_EQ(sshkey_match_keyname_to_sigalgs(
+	    "sk-ecdsa-sha2-nistp384@openssh.com",
+	    "sk-ecdsa-sha2-nistp384@openssh.com"), 1);
+	ASSERT_INT_EQ(sshkey_match_keyname_to_sigalgs(
+	    "sk-ecdsa-sha2-nistp384-cert-v01@openssh.com",
+	    "sk-ecdsa-sha2-nistp384-cert-v01@openssh.com"), 1);
+	ASSERT_INT_EQ(sshkey_match_keyname_to_sigalgs(
+	    "sk-ecdsa-sha2-nistp384@openssh.com",
+	    "webauthn-sk-ecdsa-sha2-nistp256@openssh.com"), 0);
+	ASSERT_INT_EQ(sshkey_match_keyname_to_sigalgs(
+	    "sk-ecdsa-sha2-nistp384@openssh.com",
+	    "sk-ecdsa-sha2-nistp256@openssh.com"), 0);
+	ASSERT_INT_EQ(sshkey_match_keyname_to_sigalgs(
+	    "sk-ecdsa-sha2-nistp384@openssh.com",
+	    "webauthn-sk-ecdsa-sha2-nistp384@openssh.com"), 1);
+	ASSERT_INT_EQ(sshkey_match_keyname_to_sigalgs(
+	    "sk-ecdsa-sha2-nistp384-cert-v01@openssh.com",
+	    "webauthn-sk-ecdsa-sha2-nistp384-cert-v01@openssh.com"), 1);
+	ASSERT_INT_EQ(sshkey_match_keyname_to_sigalgs(
+	    "sk-ecdsa-sha2-nistp384-cert-v01@openssh.com",
+	    "webauthn-sk-ecdsa-sha2-nistp384@openssh.com"), 0);
+	ASSERT_STRING_EQ(sshkey_sigalg_by_name(
+	    "webauthn-sk-ecdsa-sha2-nistp384-cert-v01@openssh.com"),
+	    "webauthn-sk-ecdsa-sha2-nistp384@openssh.com");
+	ASSERT_STRING_EQ(sshkey_sigalg_by_name(
+	    "webauthn-sk-ecdsa-sha2-nistp256-cert-v01@openssh.com"),
+	    "webauthn-sk-ecdsa-sha2-nistp256@openssh.com");
+	TEST_DONE();
+
+	TEST_START("ECDSA384-SK verify rejects wrong algorithm");
+	ASSERT_INT_EQ(sshkey_load_public(test_data_file("ecdsa384_sk1.pub"),
+	    &k1, NULL), 0);
+	ASSERT_INT_EQ(sshkey_load_public(test_data_file("ecdsa_sk1.pub"),
+	    &k2, NULL), 0);
+	{
+		struct sshbuf *sb, *inner;
+		u_char zeros[32];
+		const char * const bad_p384[] = {
+			"sk-ecdsa-sha2-nistp256@openssh.com",
+			"webauthn-sk-ecdsa-sha2-nistp256@openssh.com",
+			"webauthn-sk-ecdsa-sha2-nistp256-cert-v01@openssh.com",
+		};
+		size_t i;
+
+		memset(zeros, 0, sizeof(zeros));
+		inner = sshbuf_new();
+		ASSERT_PTR_NE(inner, NULL);
+		ASSERT_INT_EQ(sshbuf_put_string(inner, "\x01", 1), 0);
+		ASSERT_INT_EQ(sshbuf_put_string(inner, "\x01", 1), 0);
+
+		for (i = 0; i < sizeof(bad_p384) / sizeof(bad_p384[0]); i++) {
+			sb = sshbuf_new();
+			ASSERT_PTR_NE(sb, NULL);
+			ASSERT_INT_EQ(sshbuf_put_cstring(sb, bad_p384[i]), 0);
+			ASSERT_INT_EQ(sshbuf_put_stringb(sb, inner), 0);
+			ASSERT_INT_EQ(sshbuf_put_u8(sb, 0x01), 0);
+			ASSERT_INT_EQ(sshbuf_put_u32(sb, 1), 0);
+			if (strncmp(bad_p384[i], "webauthn-", 9) == 0) {
+				ASSERT_INT_EQ(sshbuf_put_cstring(sb,
+				    "https://example.com"), 0);
+				ASSERT_INT_EQ(sshbuf_put_cstring(sb, "{}"), 0);
+				ASSERT_INT_EQ(sshbuf_put_string(sb, "", 0), 0);
+			}
+			ASSERT_INT_EQ(sshkey_verify(k1, sshbuf_ptr(sb),
+			    sshbuf_len(sb), zeros, sizeof(zeros), NULL, 0, NULL),
+			    SSH_ERR_INVALID_FORMAT);
+			sshbuf_free(sb);
+		}
+
+		sb = sshbuf_new();
+		ASSERT_PTR_NE(sb, NULL);
+		ASSERT_INT_EQ(sshbuf_put_cstring(sb,
+		    "sk-ecdsa-sha2-nistp384@openssh.com"), 0);
+		ASSERT_INT_EQ(sshbuf_put_stringb(sb, inner), 0);
+		ASSERT_INT_EQ(sshbuf_put_u8(sb, 0x01), 0);
+		ASSERT_INT_EQ(sshbuf_put_u32(sb, 1), 0);
+		ASSERT_INT_EQ(sshkey_verify(k2, sshbuf_ptr(sb), sshbuf_len(sb),
+		    zeros, sizeof(zeros), NULL, 0, NULL),
+		    SSH_ERR_INVALID_FORMAT);
+		ASSERT_INT_NE(sshkey_verify(k1, sshbuf_ptr(sb), sshbuf_len(sb),
+		    zeros, sizeof(zeros),
+		    "sk-ecdsa-sha2-nistp256@openssh.com", 0, NULL), 0);
+		sshbuf_free(sb);
+		sshbuf_free(inner);
+	}
+	sshkey_free(k1);
+	sshkey_free(k2);
+	k1 = k2 = NULL;
+	TEST_DONE();
+#endif /* ENABLE_SK */
 #endif /* WITH_OPENSSL */
 }
 
@@ -737,6 +973,17 @@ sshkey_benchmarks(void)
 	BENCH_FINISH("keys");
 
 #ifdef WITH_OPENSSL
+	BENCH_START("generate MLDSA87-P384");
+	TEST_START("generate KEY_MLDSA87_P384");
+	ASSERT_INT_EQ(sshkey_generate(KEY_MLDSA87_P384, 0, &k), 0);
+	ASSERT_PTR_NE(k, NULL);
+	sshkey_free(k);
+	k = NULL;
+	TEST_DONE();
+	BENCH_FINISH("keys");
+#endif /* WITH_OPENSSL */
+
+#ifdef WITH_OPENSSL
 	/* sign */
 	signature_benchmark("RSA-1024/SHA1", KEY_RSA, 1024, "ssh-rsa", 0);
 	signature_benchmark("RSA-1024/SHA256", KEY_RSA, 1024, "rsa-sha2-256", 0);
@@ -749,6 +996,7 @@ sshkey_benchmarks(void)
 	signature_benchmark("ECDSA-521", KEY_ECDSA, 521, NULL, 0);
 	signature_benchmark("ED25519", KEY_ED25519, 0, NULL, 0);
 	signature_benchmark("MLDSA44-ED25519", KEY_MLDSA44_ED25519, 0, NULL, 0);
+	signature_benchmark("MLDSA87-P384", KEY_MLDSA87_P384, 0, NULL, 0);
 
 	/* verify */
 	signature_benchmark("RSA-1024/SHA1", KEY_RSA, 1024, "ssh-rsa", 1);
@@ -760,6 +1008,7 @@ sshkey_benchmarks(void)
 	signature_benchmark("ECDSA-256", KEY_ECDSA, 256, NULL, 1);
 	signature_benchmark("ECDSA-384", KEY_ECDSA, 384, NULL, 1);
 	signature_benchmark("ECDSA-521", KEY_ECDSA, 521, NULL, 1);
+	signature_benchmark("MLDSA87-P384", KEY_MLDSA87_P384, 0, NULL, 1);
 #endif /* WITH_OPENSSL */
 	signature_benchmark("ED25519", KEY_ED25519, 0, NULL, 1);
 	signature_benchmark("MLDSA44-ED25519", KEY_MLDSA44_ED25519, 0, NULL, 1);

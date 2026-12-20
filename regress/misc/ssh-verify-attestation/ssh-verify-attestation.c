@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-verify-attestation.c,v 1.4 2026/06/29 07:46:22 djm Exp $ */
+/* $OpenBSD: ssh-verify-attestation.c,v 1.6 2026/12/06 01:24:14 djm Exp $ */
 /*
  * Copyright (c) 2022-2024 Damien Miller
  *
@@ -135,17 +135,29 @@ prepare_fido_cred(fido_cred_t *cred, int credtype, const char *attfmt,
 }
 
 static uint8_t *
-get_pubkey_from_cred_ecdsa(const fido_cred_t *cred, size_t *pubkey_len)
+get_pubkey_from_cred_ecdsa(const fido_cred_t *cred, int nid, size_t *pubkey_len)
 {
 	const uint8_t *ptr;
 	uint8_t *pubkey = NULL, *ret = NULL;
 	BIGNUM *x = NULL, *y = NULL;
 	EC_POINT *q = NULL;
 	EC_GROUP *g = NULL;
+	size_t coord_len;
 
+	switch (nid) {
+	case NID_X9_62_prime256v1:
+		coord_len = 32;
+		break;
+	case NID_secp384r1:
+		coord_len = 48;
+		break;
+	default:
+		error_f("unsupported ECDSA nid %d", nid);
+		goto out;
+	}
 	if ((x = BN_new()) == NULL ||
 	    (y = BN_new()) == NULL ||
-	    (g = EC_GROUP_new_by_curve_name(NID_X9_62_prime256v1)) == NULL ||
+	    (g = EC_GROUP_new_by_curve_name(nid)) == NULL ||
 	    (q = EC_POINT_new(g)) == NULL) {
 		error_f("libcrypto setup failed");
 		goto out;
@@ -154,14 +166,14 @@ get_pubkey_from_cred_ecdsa(const fido_cred_t *cred, size_t *pubkey_len)
 		error_f("fido_cred_pubkey_ptr failed");
 		goto out;
 	}
-	if (fido_cred_pubkey_len(cred) != 64) {
+	if (fido_cred_pubkey_len(cred) != coord_len * 2) {
 		error_f("bad fido_cred_pubkey_len %zu",
 		    fido_cred_pubkey_len(cred));
 		goto out;
 	}
 
-	if (BN_bin2bn(ptr, 32, x) == NULL ||
-	    BN_bin2bn(ptr + 32, 32, y) == NULL) {
+	if (BN_bin2bn(ptr, coord_len, x) == NULL ||
+	    BN_bin2bn(ptr + coord_len, coord_len, y) == NULL) {
 		error_f("BN_bin2bn failed");
 		goto out;
 	}
@@ -207,12 +219,12 @@ cred_matches_key_ecdsa(const fido_cred_t *cred, const struct sshkey *k)
 	size_t pubkey_len;
 	int r;
 
-	if ((key = sshkey_new(KEY_ECDSA_SK)) == NULL) {
+	if ((key = sshkey_new(sshkey_type_plain(k->type))) == NULL) {
 		error_f("sshkey_new failed");
 		r = SSH_ERR_ALLOC_FAIL;
 		goto out;
 	}
-	key->ecdsa_nid = NID_X9_62_prime256v1;
+	key->ecdsa_nid = k->ecdsa_nid;
 	if ((key->pkey = EVP_PKEY_new()) == NULL ||
 	    (ec = EC_KEY_new_by_curve_name(key->ecdsa_nid)) == NULL ||
 	    (b = sshbuf_new()) == NULL) {
@@ -220,7 +232,8 @@ cred_matches_key_ecdsa(const fido_cred_t *cred, const struct sshkey *k)
 		r = SSH_ERR_ALLOC_FAIL;
 		goto out;
 	}
-	if ((pubkey = get_pubkey_from_cred_ecdsa(cred, &pubkey_len)) == NULL) {
+	if ((pubkey = get_pubkey_from_cred_ecdsa(cred, key->ecdsa_nid,
+	    &pubkey_len)) == NULL) {
 		error_f("get_pubkey_from_cred_ecdsa failed");
 		r = SSH_ERR_INVALID_FORMAT;
 		goto out;
@@ -307,11 +320,18 @@ static int
 cred_matches_key(const fido_cred_t *cred, const struct sshkey *k)
 {
 	switch (sshkey_type_plain(k->type)) {
-	case KEY_ECDSA_SK:
+	case KEY_ECDSA_P256_SK:
 		switch (k->ecdsa_nid) {
 		case NID_X9_62_prime256v1:
 			return cred_matches_key_ecdsa(cred, k);
-			break;
+		default:
+			fatal("Unsupported ECDSA key size");
+		}
+		break;
+	case KEY_ECDSA_P384_SK:
+		switch (k->ecdsa_nid) {
+		case NID_secp384r1:
+			return cred_matches_key_ecdsa(cred, k);
 		default:
 			fatal("Unsupported ECDSA key size");
 		}
@@ -387,11 +407,24 @@ main(int argc, char **argv)
 		fatal("fido_cred_new failed");
 
 	switch (sshkey_type_plain(k->type)) {
-	case KEY_ECDSA_SK:
+	case KEY_ECDSA_P256_SK:
 		switch (k->ecdsa_nid) {
 		case NID_X9_62_prime256v1:
 			credtype = COSE_ES256;
 			break;
+		default:
+			fatal("Unsupported ECDSA key size");
+		}
+		break;
+	case KEY_ECDSA_P384_SK:
+		switch (k->ecdsa_nid) {
+		case NID_secp384r1:
+#ifdef COSE_ES384
+			credtype = COSE_ES384;
+			break;
+#else
+			fatal("COSE_ES384 unsupported by libfido2");
+#endif
 		default:
 			fatal("Unsupported ECDSA key size");
 		}

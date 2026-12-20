@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh.c,v 1.648 2026/11/25 07:42:28 djm Exp $ */
+/* $OpenBSD: ssh.c,v 1.655 2026/12/20 02:20:10 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1673,6 +1673,28 @@ main(int ac, char **av)
 		}
 	}
 
+	/*
+	 * Apply channels timeouts, if set. NB. this must happen before
+	 * muxclient() as a mux proxy client (-O proxy) returns from it and
+	 * skips connection setup, but still manages its own channels.
+	 */
+	channel_clear_timeouts(ssh);
+	for (j = 0; j < options.num_channel_timeouts; j++) {
+		double timeout;
+
+		debug3("applying channel timeout %s",
+		    options.channel_timeouts[j]);
+		if (parse_pattern_interval(options.channel_timeouts[j],
+		    &cp, &timeout) != 0) {
+			fatal_f("internal error: bad timeout %s",
+			    options.channel_timeouts[j]);
+		}
+		channel_add_timeout(ssh, cp, timeout);
+		free(cp);
+	}
+	channel_set_tcp_keepalives(ssh,
+	    options.tcp_keep_alive == SSH_KEEPALIVES_ALL);
+
 	if (muxclient_command != 0 && options.control_path == NULL)
 		fatal("No ControlPath specified for \"-O\" command");
 	/* NB. -Z only lists keys; it must not start a session via a master */
@@ -1710,24 +1732,6 @@ main(int ac, char **av)
 		timeout_ms = INT_MAX;
 	else
 		timeout_ms = options.connection_timeout * 1000;
-
-	/* Apply channels timeouts, if set */
-	channel_clear_timeouts(ssh);
-	for (j = 0; j < options.num_channel_timeouts; j++) {
-		double timeout;
-
-		debug3("applying channel timeout %s",
-		    options.channel_timeouts[j]);
-		if (parse_pattern_interval(options.channel_timeouts[j],
-		    &cp, &timeout) != 0) {
-			fatal_f("internal error: bad timeout %s",
-			    options.channel_timeouts[j]);
-		}
-		channel_add_timeout(ssh, cp, timeout);
-		free(cp);
-	}
-	channel_set_tcp_keepalives(ssh,
-	    options.tcp_keep_alive == SSH_KEEPALIVES_ALL);
 
 	/* Open a connection to the remote host. */
 	if (ssh_connect(ssh, host, options.host_arg, addrs, &hostaddr,
@@ -1790,10 +1794,12 @@ main(int ac, char **av)
 			L_CERT(_PATH_HOST_ED25519_KEY_FILE, 1);
 			L_CERT(_PATH_HOST_RSA_KEY_FILE, 2);
 			L_CERT(_PATH_HOST_MLDSA44_ED25519_KEY_FILE, 3);
-			L_PUBKEY(_PATH_HOST_ECDSA_KEY_FILE, 4);
-			L_PUBKEY(_PATH_HOST_ED25519_KEY_FILE, 5);
-			L_PUBKEY(_PATH_HOST_RSA_KEY_FILE, 6);
-			L_PUBKEY(_PATH_HOST_MLDSA44_ED25519_KEY_FILE, 7);
+			L_CERT(_PATH_HOST_MLDSA87_P384_KEY_FILE, 4);
+			L_PUBKEY(_PATH_HOST_ECDSA_KEY_FILE, 5);
+			L_PUBKEY(_PATH_HOST_ED25519_KEY_FILE, 6);
+			L_PUBKEY(_PATH_HOST_RSA_KEY_FILE, 7);
+			L_PUBKEY(_PATH_HOST_MLDSA44_ED25519_KEY_FILE, 8);
+			L_PUBKEY(_PATH_HOST_MLDSA87_P384_KEY_FILE, 9);
 			if (loaded == 0)
 				debug("HostbasedAuthentication enabled but no "
 				   "local public host keys could be loaded.");
@@ -1802,17 +1808,23 @@ main(int ac, char **av)
 
 	if (options.forward_agent && options.forward_agent_sock_path != NULL) {
 		cp = options.forward_agent_sock_path;
+		options.forward_agent_sock_path = NULL;
 		if (cp[0] == '$') {
 			if (!valid_env_name(cp + 1)) {
 				fatal("Invalid ForwardAgent environment variable name %s", cp);
 			}
-			if ((p = getenv(cp + 1)) != NULL)
+			/* An unset or empty variable disables forwarding */
+			if ((p = getenv(cp + 1)) != NULL && *p != '\0')
 				forward_agent_sock_path = xstrdup(p);
 			else
 				options.forward_agent = 0;
 			free(cp);
-		} else {
+		} else if (*cp != '\0') {
 			forward_agent_sock_path = cp;
+		} else {
+			/* e.g. a ${VAR} that expanded to an empty string */
+			options.forward_agent = 0;
+			free(cp);
 		}
 	}
 
@@ -1880,6 +1892,7 @@ control_persist_detach(void)
 	pid_t pid;
 
 	debug_f("backgrounding master process");
+	ssh_proxy_command_forget();
 
 	/*
 	 * master (current process) into the background, and make the
@@ -1905,6 +1918,11 @@ control_persist_detach(void)
 		close(muxserver_sock);
 		muxserver_sock = -1;
 		options.control_master = SSHCTL_MASTER_NO;
+		/*
+		 * The master has already set up the forwardings (or
+		 * reported their failure), don't request them again.
+		 */
+		options.num_local_forwards = options.num_remote_forwards = 0;
 		(void)muxclient(options.control_path);
 		/* muxclient() doesn't return on success. */
 		fatal("Failed to connect to new control master");
@@ -1954,8 +1972,7 @@ ssh_confirm_remote_forward(struct ssh *ssh, int type, uint32_t seq, void *ctxt)
 {
 	struct rfwd_confirm_ctx *rctx = (struct rfwd_confirm_ctx *)ctxt;
 	struct Forward *rfwd;
-	u_int port;
-	int r;
+	char *failmsg = NULL;
 
 	if (rctx->fid < 0 || rctx->fid >= options.num_remote_forwards)
 		fatal_f("invalid forwarding ID %d", rctx->fid);
@@ -1970,49 +1987,17 @@ ssh_confirm_remote_forward(struct ssh *ssh, int type, uint32_t seq, void *ctxt)
 	    (rfwd->listen_path || rfwd->listen_host) ? ":" : "",
 	    rfwd->listen_port, rfwd->connect_path ? rfwd->connect_path :
 	    rfwd->connect_host, rfwd->connect_port);
-	if (rfwd->listen_path == NULL && rfwd->listen_port == 0) {
-		if (type == SSH2_MSG_REQUEST_SUCCESS) {
-			if ((r = sshpkt_get_u32(ssh, &port)) != 0)
-				fatal_fr(r, "parse packet");
-			if (port > 65535) {
-				error("Invalid allocated port %u for remote "
-				    "forward to %s:%d", port,
-				    rfwd->connect_host, rfwd->connect_port);
-				/* Ensure failure processing runs below */
-				type = SSH2_MSG_REQUEST_FAILURE;
-				channel_update_permission(ssh,
-				    rfwd->handle, -1);
-			} else {
-				rfwd->allocated_port = (int)port;
-				logit("Allocated port %u for remote "
-				    "forward to %s:%d",
-				    rfwd->allocated_port, rfwd->connect_path ?
-				    rfwd->connect_path : rfwd->connect_host,
-				    rfwd->connect_port);
-				channel_update_permission(ssh,
-				    rfwd->handle, rfwd->allocated_port);
-			}
-		} else {
-			channel_update_permission(ssh, rfwd->handle, -1);
-		}
-	}
 
-	if (type == SSH2_MSG_REQUEST_FAILURE) {
-		if (options.exit_on_forward_failure) {
-			if (rfwd->listen_path != NULL)
-				fatal("Error: remote port forwarding failed "
-				    "for listen path %s", rfwd->listen_path);
-			else
-				fatal("Error: remote port forwarding failed "
-				    "for listen port %d", rfwd->listen_port);
-		} else {
-			if (rfwd->listen_path != NULL)
-				logit("Warning: remote port forwarding failed "
-				    "for listen path %s", rfwd->listen_path);
-			else
-				logit("Warning: remote port forwarding failed "
-				    "for listen port %d", rfwd->listen_port);
-		}
+	if (client_confirm_remote_forward(ssh, type, rfwd, &failmsg) != 0) {
+		if (options.exit_on_forward_failure)
+			fatal("Error: %s", failmsg);
+		logit("Warning: %s", failmsg);
+		free(failmsg);
+	} else if (rfwd->listen_path == NULL && rfwd->listen_port == 0) {
+		logit("Allocated port %u for remote forward to %s:%d",
+		    rfwd->allocated_port, rfwd->connect_path ?
+		    rfwd->connect_path : rfwd->connect_host,
+		    rfwd->connect_port);
 	}
 	forwarding_success();
 }
@@ -2103,6 +2088,21 @@ ssh_init_forward_permissions(struct ssh *ssh, const char *what, char **opens,
 	}
 }
 
+/*
+ * Forget a forwarding that could not be established. The multiplexing
+ * master treats the entries in options.local_forwards/remote_forwards as
+ * active and answers requests for them from mux clients with success.
+ */
+static void
+forget_forward(struct Forward *fwd)
+{
+	free(fwd->listen_host);
+	free(fwd->listen_path);
+	free(fwd->connect_host);
+	free(fwd->connect_path);
+	memset(fwd, 0, sizeof(*fwd));
+}
+
 static void
 ssh_init_forwarding(struct ssh *ssh, char **ifname)
 {
@@ -2129,8 +2129,11 @@ ssh_init_forwarding(struct ssh *ssh, char **ifname)
 		    options.local_forwards[i].connect_path :
 		    options.local_forwards[i].connect_host,
 		    options.local_forwards[i].connect_port);
-		success += channel_setup_local_fwd_listener(ssh,
-		    &options.local_forwards[i], &options.fwd_opts);
+		if (channel_setup_local_fwd_listener(ssh,
+		    &options.local_forwards[i], &options.fwd_opts))
+			success++;
+		else
+			forget_forward(&options.local_forwards[i]);
 	}
 	if (i > 0 && success != i && options.exit_on_forward_failure)
 		fatal("Could not request local forwarding.");
@@ -2162,8 +2165,10 @@ ssh_init_forwarding(struct ssh *ssh, char **ifname)
 			forward_confirms_pending++;
 		} else if (options.exit_on_forward_failure)
 			fatal("Could not request remote forwarding.");
-		else
+		else {
 			logit("Warning: Could not request remote forwarding.");
+			forget_forward(&options.remote_forwards[i]);
+		}
 	}
 
 	/* Initiate tunnel forwarding. */
@@ -2395,7 +2400,7 @@ load_public_identity_files(const struct ssh_conn_info *cinfo)
 #ifdef ENABLE_PKCS11
 	struct sshkey **keys = NULL;
 	char **comments = NULL;
-	int nkeys;
+	int nkeys, r;
 #endif /* PKCS11 */
 
 	n_ids = n_certs = 0;
@@ -2416,6 +2421,15 @@ load_public_identity_files(const struct ssh_conn_info *cinfo)
 	    &keys, &comments)) > 0) {
 		for (i = 0; i < nkeys; i++) {
 			if (n_ids >= SSH_MAX_IDENTITY_FILES) {
+				sshkey_free(keys[i]);
+				free(comments[i]);
+				continue;
+			}
+			/* Check RSA keys size and discard if undersized */
+			if ((r = sshkey_check_rsa_length(keys[i],
+			    options.required_rsa_size)) != 0) {
+				debug_fr(r, "ignoring %s PKCS#11 key \"%s\"",
+				    sshkey_ssh_name(keys[i]), comments[i]);
 				sshkey_free(keys[i]);
 				free(comments[i]);
 				continue;

@@ -1,4 +1,4 @@
-#	$OpenBSD: keyscan.sh,v 1.15 2026/08/10 23:28:15 djm Exp $
+#	$OpenBSD: keyscan.sh,v 1.16 2026/11/29 04:49:21 djm Exp $
 #	Placed in the Public Domain.
 
 tid="keyscan"
@@ -24,6 +24,23 @@ for t in $SSH_KEYTYPES; do
 	if [ $r -ne 0 ]; then
 		fail "ssh-keyscan -t $t failed with: $r"
 	fi
+done
+
+trace "keyscan whitespace between address list and name list"
+for sep in " " "       " "	" " 	 "; do
+	for opt in "" "-H"; do
+		rm -f $OBJ/kh.keyscan
+		printf '127.0.0.1%skeyscan.example.org\n' "$sep" | \
+		    ${SSHKEYSCAN} $opt -t ed25519 -T 15 -p $PORT -f - \
+		    > $OBJ/kh.keyscan 2>/dev/null
+		r=$?
+		if [ $r -ne 0 ]; then
+			fail "ssh-keyscan $opt -f failed with: $r"
+		fi
+		${SSHKEYGEN} -q -F "[keyscan.example.org]:$PORT" \
+		    -f $OBJ/kh.keyscan >/dev/null 2>&1 || \
+			fail "ssh-keyscan $opt name not found, separator '$sep'"
+	done
 done
 
 trace "keyscan timeout for partial pre-KEX banner"
