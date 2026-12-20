@@ -1,4 +1,4 @@
-/* $OpenBSD: auth2-pubkeyfile.c,v 1.11 2026/12/15 06:56:12 djm Exp $ */
+/* $OpenBSD: auth2-pubkeyfile.c,v 1.12 2026/12/20 14:01:57 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2010 Damien Miller.  All rights reserved.
@@ -271,14 +271,23 @@ auth_check_principals_line(char *cp, const struct sshkey_cert *cert,
 	 * key options.
 	 */
 	line_opts = NULL;
-	if ((ep = strrchr(cp, ' ')) != NULL ||
-	    (ep = strrchr(cp, '\t')) != NULL) {
-		for (; *ep == ' ' || *ep == '\t'; ep++)
-			;
+	if (strpbrk(cp, " \t") != NULL) {
 		line_opts = cp;
-		cp = ep;
+		if (sshkey_advance_past_options(&cp) != 0)
+			reason = "invalid key option string";
+		else if (*cp == '\0')
+			reason = "missing principal name";
+		else {
+			*cp++ = '\0';
+			skip_space(&cp);
+			if (*cp == '\0')
+				reason = "missing principal name";
+			else if (strpbrk(cp, " \t") != NULL)
+				reason = "unexpected whitespace";
+		}
 	}
-	if ((opts = sshauthopt_parse(line_opts, &reason)) == NULL) {
+	if (reason != NULL ||
+	    (opts = sshauthopt_parse(line_opts, &reason)) == NULL) {
 		debug("%s: bad principals options: %s", loc, reason);
 		auth_debug_add("%s: bad principals options: %s", loc, reason);
 		return -1;
