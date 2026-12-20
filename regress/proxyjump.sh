@@ -1,4 +1,4 @@
-#	$OpenBSD: proxyjump.sh,v 1.4 2026/12/12 12:17:29 djm Exp $
+#	$OpenBSD: proxyjump.sh,v 1.5 2026/12/20 07:22:51 djm Exp $
 #	Placed in the Public Domain.
 
 tid="proxyjump"
@@ -13,6 +13,10 @@ for jspec in \
 	"jump1,jump2" \
 	"user1@jump1:2221,user2@jump2:2222" \
 	"ssh://user@host:2223" \
+	"[::1]:2222" \
+	"user@[2001:db8::1]:2222" \
+	"ssh://user1@jump1:2221,ssh://user2@jump2:2222" \
+	"user1@[::1]:2221,user2@[2001:db8::1]:2222" \
 	; do
 	case "$jspec" in
 	"jump1")		expected="jump1" ;;
@@ -23,6 +27,13 @@ for jspec in \
 	"user1@jump1:2221,user2@jump2:2222")
 		expected="user1@jump1:2221,user2@jump2:2222" ;;
 	"ssh://user@host:2223")	expected="user@host:2223" ;;
+	"[::1]:2222")		expected="[::1]:2222" ;;
+	"user@[2001:db8::1]:2222")
+		expected="user@[2001:db8::1]:2222" ;;
+	"ssh://user1@jump1:2221,ssh://user2@jump2:2222")
+		expected="ssh://user1@jump1:2221,user2@jump2:2222" ;;
+	"user1@[::1]:2221,user2@[2001:db8::1]:2222")
+		expected="user1@[::1]:2221,user2@[2001:db8::1]:2222" ;;
 	esac
 	f=`${SSH} -GF /dev/null -oProxyJump="$jspec" somehost | \
 		awk '/^proxyjump /{print $2}'`
@@ -93,7 +104,12 @@ for jspec in \
 	"user(with)brace@host" \
 	"user*with*star@host" \
 	"user?with?question@host" \
-	"user[with]bracket@host" ; do
+	"user[with]bracket@host" \
+	"ssh://user;with;semicolon@host" \
+	"ssh://user;with'quote@host,host2" \
+	"host,ssh://user;with\`backtick@host2,host3" \
+	"ssh://user[with]bracket@host" \
+	"[[::1]]:2222" ; do
 	${SSH} -GF /dev/null -J "$jspec" somehost >/dev/null 2>&1
 	if [ $? -ne 255 ]; then
 		fail "ssh -J \"$jspec\" was not rejected"
