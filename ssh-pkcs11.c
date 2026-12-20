@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-pkcs11.c,v 1.84 2026/12/18 09:55:23 djm Exp $ */
+/* $OpenBSD: ssh-pkcs11.c,v 1.85 2026/12/20 01:01:03 djm Exp $ */
 /*
  * Copyright (c) 2010 Markus Friedl.  All rights reserved.
  * Copyright (c) 2014 Pedro Martelletto. All rights reserved.
@@ -475,8 +475,16 @@ pkcs11_record_key(struct pkcs11_provider *provider, CK_ULONG slotidx,
 
 	if ((keyblob = sshbuf_new()) == NULL)
 		fatal_f("sshbuf_new failed");
-	if ((r = sshkey_putb(key, keyblob)) != 0)
-		fatal_fr(r, "sshkey_putb");
+	if ((r = sshkey_putb(key, keyblob)) != 0) {
+		/*
+		 * The token may hold keys that cannot be serialised, e.g.
+		 * RSA keys larger than SSHBUF_MAX_BIGNUM. Skip them rather
+		 * than giving up on the provider's other keys.
+		 */
+		error_fr(r, "cannot serialise %s key", sshkey_type(key));
+		sshbuf_free(keyblob);
+		return -1;
+	}
 
 	/* Check if we've already recorded this key in a different slot */
 	TAILQ_FOREACH(k11, &pkcs11_keys, next) {
