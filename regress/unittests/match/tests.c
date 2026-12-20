@@ -1,4 +1,4 @@
-/* 	$OpenBSD: tests.c,v 1.13 2026/12/18 02:49:02 djm Exp $ */
+/* 	$OpenBSD: tests.c,v 1.14 2026/12/20 09:13:53 djm Exp $ */
 /*
  * Regress test for matching functions
  *
@@ -448,6 +448,19 @@ tests(void)
 		ASSERT_STRING_EQ(result, expected); \
 		free(result); \
 	} while (0)
+
+	TEST_START("match_remote_pattern");
+	ASSERT_INT_EQ(match_remote_pattern("127.0.0.2", "127.0.0.*"), 1);
+	ASSERT_INT_EQ(match_remote_pattern("127.0.0.1.example.org",
+	    "127.0.0.*"), 0);
+	ASSERT_INT_EQ(match_remote_pattern("2001:db8::1", "2001:db8::*"), 1);
+	ASSERT_INT_EQ(match_remote_pattern("2001:db8::1.example.org",
+	    "2001:db8::*"), 0);
+	ASSERT_INT_EQ(match_remote_pattern("1host.example.org", "1*"), 1);
+	ASSERT_INT_EQ(match_remote_pattern("Foo.Example.Org",
+	    "*.example.org"), 1);
+	ASSERT_INT_EQ(match_remote_pattern("127.0.0.1.example.org", "*"), 1);
+	TEST_DONE();
 
 	TEST_START("match_filter_list");
 	CHECK_FILTER("a,b,c", "", "a,b,c");
