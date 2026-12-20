@@ -1,4 +1,4 @@
-#	$OpenBSD: multiplex.sh,v 1.46 2026/12/20 02:22:28 djm Exp $
+#	$OpenBSD: multiplex.sh,v 1.47 2026/12/20 08:26:25 djm Exp $
 #	Placed in the Public Domain.
 
 tid="connection multiplexing"
@@ -145,6 +145,9 @@ ${SSH} -F $OBJ/ssh_config -S $CTL -Ocancel -L $P:localhost:$PORT otherhost \
      || fail "cancel local forward failed"
 ${SSH} -F $OBJ/ssh_config -p$P otherhost true \
      && fail "local forward port still listening"
+${SSH} -F $OBJ/ssh_config -S $CTL -Ocancel -L $P:localhost:$PORT otherhost \
+     >>$TEST_REGRESS_LOGFILE 2>&1 \
+     && fail "cancel of nonexistent local forward succeeded"
 
 verbose "test $tid: cmd forward remote (TCP)"
 ${SSH} -F $OBJ/ssh_config -S $CTL -Oforward -R $P:localhost:$PORT otherhost \
@@ -301,6 +304,28 @@ wait $SLEEP_PID
 wait $SSH_PID
 [ $! != 0 ] || fail "waiting for master stop"
 kill -0 $SSH_PID >/dev/null 2>&1 && fatal "stop command failed"
+SSH_PID="" # Already gone, so don't kill in cleanup
+
+# Restart master with forwards on its command line using empty bind
+# addresses. The mux client sends "" as "*"; the master must still match.
+verbose "test $tid: cmd cancel forward from master command line"
+start_mux_master -R :$P:localhost:$PORT -L :$((P + 1)):localhost:$PORT
+sleep 1  # XXX remove once race fixed
+${SSH} -F $OBJ/ssh_config -p$P otherhost true \
+     || fail "connect to remote forwarded port failed"
+${SSH} -F $OBJ/ssh_config -p$((P + 1)) otherhost true \
+     || fail "connect to local forwarded port failed"
+${SSH} -F $OBJ/ssh_config -S $CTL -Ocancel -R :$P:localhost:$PORT otherhost \
+     || fail "cancel remote forward failed"
+${SSH} -F $OBJ/ssh_config -p$P otherhost true \
+     && fail "remote forward port still listening"
+${SSH} -F $OBJ/ssh_config -S $CTL -Ocancel -L :$((P + 1)):localhost:$PORT \
+     otherhost || fail "cancel local forward failed"
+${SSH} -F $OBJ/ssh_config -p$((P + 1)) otherhost true \
+     && fail "local forward port still listening"
+${SSH} -F $OBJ/ssh_config -S $CTL -Oexit otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    || fail "send exit command failed"
+wait $SSH_PID
 SSH_PID="" # Already gone, so don't kill in cleanup
 
 # A forwarding that the master could not set up when it started must not be
