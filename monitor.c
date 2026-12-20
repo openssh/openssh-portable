@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.285 2026/12/20 00:51:02 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.286 2026/12/20 06:57:26 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -376,7 +376,13 @@ monitor_child_preauth(struct ssh *ssh, struct monitor *pmonitor)
 		if (ent->flags & (MON_AUTHDECIDE|MON_ALOG)) {
 			auth_log(ssh, authenticated, partial,
 			    auth_method, auth_submethod);
-			if (!partial && !authenticated)
+			/*
+			 * Match userauth_finish(): the initial "none" attempt
+			 * is free and must not be counted as a failure here.
+			 */
+			if (!partial && !authenticated &&
+			    (authctxt->failures > 0 ||
+			    strcmp(auth_method, "none") != 0))
 				authctxt->failures++;
 			if (authenticated || partial) {
 				auth2_update_session_info(authctxt,
@@ -1127,7 +1133,7 @@ mm_answer_authpassword(struct ssh *ssh, int sock, struct sshbuf *m)
 	if ((r = sshbuf_get_cstring(m, &passwd, &plen)) != 0)
 		fatal_fr(r, "parse");
 	if (!auth2_method_allowed(authctxt, "password", NULL) &&
-	    !(plen == 0 && call_count == 0 &&
+	    !(options.permit_empty_passwd && plen == 0 && call_count == 0 &&
 	    auth2_method_allowed(authctxt, "none", NULL)))
 		fatal_f("password authentication not allowed");
 	/* Only authenticate if the context is valid */
@@ -1147,7 +1153,8 @@ mm_answer_authpassword(struct ssh *ssh, int sock, struct sshbuf *m)
 	mm_request_send(sock, MONITOR_ANS_AUTHPASSWORD, m);
 
 	call_count++;
-	if (plen == 0 && call_count == 1)
+	if (options.permit_empty_passwd && plen == 0 && call_count == 1 &&
+	    auth2_method_allowed(authctxt, "none", NULL))
 		auth_method = "none";
 	else
 		auth_method = "password";
