@@ -1,4 +1,4 @@
-#	$OpenBSD: multiplex.sh,v 1.45 2026/12/14 10:37:09 djm Exp $
+#	$OpenBSD: multiplex.sh,v 1.46 2026/12/20 02:22:28 djm Exp $
 #	Placed in the Public Domain.
 
 tid="connection multiplexing"
@@ -301,5 +301,22 @@ wait $SLEEP_PID
 wait $SSH_PID
 [ $! != 0 ] || fail "waiting for master stop"
 kill -0 $SSH_PID >/dev/null 2>&1 && fatal "stop command failed"
+SSH_PID="" # Already gone, so don't kill in cleanup
+
+# A forwarding that the master could not set up when it started must not be
+# reported to mux clients as established.
+verbose "test $tid: forward failed at master start"
+# sshd is already listening on $PORT, so the master cannot bind it.
+start_mux_master -L127.0.0.1:$PORT:127.0.0.1:$PORT
+${SSH} -F $OBJ/ssh_config -S $CTL -Oforward \
+    -L127.0.0.1:$PORT:127.0.0.1:$PORT otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    && fail "failed local forward reported as established"
+${SSH} -F $OBJ/ssh_config -S $CTL -oExitOnForwardFailure=yes \
+    -L127.0.0.1:$PORT:127.0.0.1:$PORT otherhost true \
+    >>$TEST_REGRESS_LOGFILE 2>&1 \
+    && fail "session started despite failed local forward"
+${SSH} -F $OBJ/ssh_config -S $CTL -Oexit otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
+    || fail "send exit command failed"
+wait $SSH_PID
 SSH_PID="" # Already gone, so don't kill in cleanup
 
