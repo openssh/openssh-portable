@@ -1,4 +1,4 @@
-/* $OpenBSD: misc.c,v 1.230 2026/12/20 02:20:10 djm Exp $ */
+/* $OpenBSD: misc.c,v 1.231 2026/12/20 08:25:56 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2005-2020 Damien Miller.  All rights reserved.
@@ -2132,6 +2132,21 @@ forward_clear(struct Forward *fwd)
 }
 
 /*
+ * An empty listen host and "*" both request the wildcard address. A mux
+ * client sends the former as the latter (cf. mux_client_forward()), so
+ * treat them as equal when comparing forwards.
+ */
+static int
+compare_listen_host(const char *a, const char *b)
+{
+	if (a != NULL && *a == '\0')
+		a = "*";
+	if (b != NULL && *b == '\0')
+		b = "*";
+	return strcmp_maybe_null(a, b);
+}
+
+/*
  * Compare two forwards, returning non-zero if they are identical or
  * zero otherwise.
  */
@@ -2140,7 +2155,7 @@ forward_equals(const struct Forward *a, const struct Forward *b)
 {
 	if (forward_empty(a) || forward_empty(b))
 		return 0;
-	if (strcmp_maybe_null(a->listen_host, b->listen_host) == 0)
+	if (compare_listen_host(a->listen_host, b->listen_host) == 0)
 		return 0;
 	if (a->listen_port != b->listen_port)
 		return 0;

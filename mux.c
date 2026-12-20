@@ -1,4 +1,4 @@
-/* $OpenBSD: mux.c,v 1.127 2026/12/20 02:20:10 djm Exp $ */
+/* $OpenBSD: mux.c,v 1.128 2026/12/20 08:25:56 djm Exp $ */
 /*
  * Copyright (c) 2002-2008 Damien Miller <djm@openbsd.org>
  *
@@ -2565,7 +2565,7 @@ muxclient(const char *path)
 		exit(0);
 	case SSHMUX_COMMAND_CANCEL_FWD:
 		if (mux_client_forwards(sock, 1) != 0)
-			error_f("master cancel forward request failed");
+			fatal_f("master cancel forward request failed");
 		exit(0);
 	case SSHMUX_COMMAND_PROXY:
 		mux_client_proxy(sock);
