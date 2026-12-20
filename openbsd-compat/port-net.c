@@ -368,8 +368,11 @@ sys_tun_outfilter(struct ssh *ssh, struct Channel *c,
 	/* XXX new API is incompatible with this signature. */
 	if ((r = sshbuf_get_string(c->output, data, dlen)) != 0)
 		fatal("%s: buffer error: %s", __func__, ssh_err(r));
-	if (*dlen < sizeof(af))
+	if (*dlen < sizeof(af)) {
+		free(*data);
+		*data = NULL;
 		return (NULL);
+	}
 	buf = *data;
 
 #if defined(SSH_TUN_PREPEND_AF)
