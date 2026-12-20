@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-pkcs11.c,v 1.85 2026/12/20 01:01:03 djm Exp $ */
+/* $OpenBSD: ssh-pkcs11.c,v 1.86 2026/12/20 02:28:13 djm Exp $ */
 /*
  * Copyright (c) 2010 Markus Friedl.  All rights reserved.
  * Copyright (c) 2014 Pedro Martelletto. All rights reserved.
@@ -24,6 +24,7 @@
 
 #include <sys/types.h>
 #include <sys/queue.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 
@@ -51,6 +52,7 @@
 #include "digest.h"
 #include "xmalloc.h"
 #include "crypto_api.h"
+#include "utf8.h"
 
 #define SSH_P11_MAX_KEYID_LEN	(64 * 1024)
 
@@ -217,11 +219,30 @@ pkcs11_find(struct pkcs11_provider *p, CK_ULONG slotidx, CK_ATTRIBUTE *attr,
 	return (ret);
 }
 
+/* remove trailing spaces */
+static char *
+rmspace(u_char *buf, size_t len)
+{
+	size_t i;
+
+	if (len == 0)
+		return buf;
+	for (i = len - 1; i > 0; i--)
+		if (buf[i] == ' ')
+			buf[i] = '\0';
+		else
+			break;
+	return buf;
+}
+/* Used to printf fixed-width, space-padded, unterminated strings using %.*s */
+#define RMSPACE(s) (int)sizeof(s), rmspace(s, sizeof(s))
+
 static int
 pkcs11_login_slot(struct pkcs11_provider *provider, struct pkcs11_slotinfo *si,
     CK_USER_TYPE type)
 {
 	char			*pin = NULL, prompt[1024];
+	int			 w = INT_MAX;
 	CK_RV			 rv;
 
 	if (provider == NULL || si == NULL || !provider->valid) {
@@ -238,8 +259,10 @@ pkcs11_login_slot(struct pkcs11_provider *provider, struct pkcs11_slotinfo *si,
 	if (si->token.flags & CKF_PROTECTED_AUTHENTICATION_PATH)
 		verbose("Deferring PIN entry to reader keypad.");
 	else {
-		snprintf(prompt, sizeof(prompt), "Enter PIN for '%s': ",
-		    si->token.label);
+		if (snmprintf(prompt, sizeof(prompt), &w,
+		    "Enter PIN for '%.*s': ", RMSPACE(si->token.label)) == -1)
+			strlcpy(prompt, "Enter PIN for token: ",
+			    sizeof(prompt));
 		if ((pin = read_passphrase(prompt, RP_ALLOW_EOF)) == NULL) {
 			debug_f("no pin specified");
 			return (-1);	/* bail out */
@@ -836,24 +859,6 @@ pkcs11_sign_ed25519(struct sshkey *key,
 	free(sig);
 	return ret;
 }
-
-/* remove trailing spaces */
-static char *
-rmspace(u_char *buf, size_t len)
-{
-	size_t i;
-
-	if (len == 0)
-		return buf;
-	for (i = len - 1; i > 0; i--)
-		if (buf[i] == ' ')
-			buf[i] = '\0';
-		else
-			break;
-	return buf;
-}
-/* Used to printf fixed-width, space-padded, unterminated strings using %.*s */
-#define RMSPACE(s) (int)sizeof(s), rmspace(s, sizeof(s))
 
 /*
  * open a pkcs11 session and login if required.
