@@ -1,4 +1,4 @@
-/* $OpenBSD: channels.c,v 1.501 2026/12/20 09:13:19 djm Exp $ */
+/* $OpenBSD: channels.c,v 1.502 2026/12/20 14:15:12 markus Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -3743,7 +3743,10 @@ channel_proxy_downstream(struct ssh *ssh, Channel *downstream)
 		if (have < 4)
 			break;
 		remote_id = PEEK_U32(cp);
-		if ((c = channel_by_remote_id(ssh, remote_id)) != NULL) {
+		/* only act on proxy channels that belong to this mux client */
+		if ((c = channel_by_remote_id(ssh, remote_id)) != NULL &&
+		    c->type == SSH_CHANNEL_MUX_PROXY &&
+		    c->mux_ctx == downstream) {
 			if (c->flags & CHAN_CLOSE_RCVD)
 				channel_free(ssh, c);
 			else
