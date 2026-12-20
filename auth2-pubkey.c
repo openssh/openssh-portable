@@ -1,4 +1,4 @@
-/* $OpenBSD: auth2-pubkey.c,v 1.135 2026/12/18 11:37:44 djm Exp $ */
+/* $OpenBSD: auth2-pubkey.c,v 1.136 2026/12/20 08:06:29 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  * Copyright (c) 2010 Damien Miller.  All rights reserved.
@@ -790,8 +790,8 @@ user_key_command_allowed2(struct passwd *user_pw, struct sshkey *key,
 	 */
 	if (ac == 1) {
 		av = xreallocarray(av, ac + 2, sizeof(*av));
-		av[1] = xstrdup(user_pw->pw_name);
-		av[2] = NULL;
+		av[ac++] = xstrdup(user_pw->pw_name);
+		av[ac] = NULL;
 		/* Fix up command too, since it is used in log messages */
 		free(command);
 		xasprintf(&command, "%s %s", av[0], av[1]);
