@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.284 2026/12/18 07:26:05 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.285 2026/12/20 00:51:02 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -776,6 +776,14 @@ mm_answer_sign(struct ssh *ssh, int sock, struct sshbuf *m)
 	if ((keyid = get_hostkey_index(pubkey, 1, ssh)) == -1)
 		fatal_f("unknown hostkey");
 	debug_f("hostkey %s index %d", sshkey_ssh_name(pubkey), keyid);
+	/* Only make signatures that HostKeyAlgorithms permits for this key */
+	if (sshkey_type_plain(sshkey_type_from_name(alg)) !=
+	    sshkey_type_plain(pubkey->type) ||
+	    sshkey_ecdsa_nid_from_name(alg) != pubkey->ecdsa_nid ||
+	    match_pattern_list(alg, options.hostkeyalgorithms, 0) != 1) {
+		fatal_f("%s signature with %s hostkey not permitted by "
+		    "HostKeyAlgorithms", alg, sshkey_ssh_name(pubkey));
+	}
 	sshkey_free(pubkey);
 
 	/*
