@@ -1,4 +1,4 @@
-/* $OpenBSD: sshd-session.c,v 1.37 2026/12/18 03:19:42 djm Exp $ */
+/* $OpenBSD: sshd-session.c,v 1.38 2026/12/20 00:51:50 djm Exp $ */
 /*
  * SSH2 implementation:
  * Privilege Separation:
@@ -541,6 +541,13 @@ notify_hostkeys(struct ssh *ssh)
 		if (key == NULL || key->type == KEY_UNSPEC ||
 		    sshkey_is_cert(key))
 			continue;
+		/* Skip keys that HostKeyAlgorithms doesn't allow us to use */
+		if (!sshkey_match_keyname_to_sigalgs(sshkey_ssh_name(key),
+		    options.hostkeyalgorithms)) {
+			debug3_f("key %d: %s not permitted by "
+			    "HostKeyAlgorithms", i, sshkey_ssh_name(key));
+			continue;
+		}
 		fp = sshkey_fingerprint(key, options.fingerprint_hash,
 		    SSH_FP_DEFAULT);
 		debug3_f("key %d: %s %s", i, sshkey_ssh_name(key), fp);
@@ -564,9 +571,8 @@ notify_hostkeys(struct ssh *ssh)
 		nkeys++;
 	}
 	debug3_f("sent %u hostkeys", nkeys);
-	if (nkeys == 0)
-		fatal_f("no hostkeys");
-	if ((r = sshpkt_send(ssh)) != 0)
+	/* There may be none, e.g. if HostKeyAlgorithms lists only cert types */
+	if (nkeys != 0 && (r = sshpkt_send(ssh)) != 0)
 		sshpkt_fatal(ssh, r, "%s: send", __func__);
 	sshbuf_free(buf);
 }
