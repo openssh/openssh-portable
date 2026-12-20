@@ -1,4 +1,4 @@
-/* $OpenBSD: monitor.c,v 1.286 2026/12/20 06:57:26 djm Exp $ */
+/* $OpenBSD: monitor.c,v 1.287 2026/12/20 07:56:49 djm Exp $ */
 /*
  * Copyright 2002 Niels Provos <provos@citi.umich.edu>
  * Copyright 2002 Markus Friedl <markus@openbsd.org>
@@ -149,6 +149,7 @@ static Authctxt *authctxt;
 static u_char *key_blob = NULL;
 static size_t key_bloblen = 0;
 static u_int key_blobtype = MM_NOKEY;
+static int key_queries = 0;
 static struct sshauthopt *key_opts = NULL;
 static char *hostbased_cuser = NULL;
 static char *hostbased_chost = NULL;
@@ -1379,8 +1380,15 @@ mm_answer_keyallowed(struct ssh *ssh, int sock, struct sshbuf *m)
 	u_int type = 0;
 	int r, allowed = 0;
 	struct sshauthopt *opts = NULL;
+	static int total_queries = 0;
 
 	debug3_f("entering");
+	/* Slightly more generous than unpriv limits, but simpler. */
+	if (total_queries++ >= 1024 ||
+	    key_queries >= (int64_t)options.max_authtries * 3 +
+	    options.max_pubkey_ok)
+		fatal_f("privsep child made too many key queries");
+	key_queries++;
 	if ((r = sshbuf_get_u32(m, &type)) != 0 ||
 	    (r = sshbuf_get_cstring(m, &cuser, NULL)) != 0 ||
 	    (r = sshbuf_get_cstring(m, &chost, NULL)) != 0 ||
@@ -1711,6 +1719,8 @@ mm_answer_keyverify(struct ssh *ssh, int sock, struct sshbuf *m)
 	/* The key is proven now; ok to report its options remotely */
 	if (ret == 0 && key_blobtype == MM_USERKEY)
 		auth_log_authopts(fp, key_opts, 1);
+	if (ret == 0)
+		key_queries = 0;
 	auth2_record_key(authctxt, ret == 0, key);
 
 	monitor_reset_key_state();
