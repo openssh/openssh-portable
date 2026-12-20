@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.523 2026/12/20 02:58:54 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.524 2026/12/20 08:07:42 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -2489,6 +2489,8 @@ update_krl_from_file(struct passwd *pw, const char *file, int wild_ca,
 			}
 			cp += 3;
 			cp = cp + strspn(cp, " \t");
+			if (*cp == '\0')
+				fatal("%s:%lu: missing key ID", path, lnum);
 			if (ssh_krl_revoke_cert_by_key_id(krl, ca, cp) != 0)
 				fatal_f("revoke key ID failed");
 		} else if (strncasecmp(cp, "hash:", 5) == 0) {
