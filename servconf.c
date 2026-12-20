@@ -1773,6 +1773,25 @@ process_server_config_line_depth(ServerOptions *options, char *line,
 		uintptr = &options->num_deny_users;
 		goto parse_allowdenyusers;
 
+	case sAllowFiles:
+		charptr = &options->allow_files;
+		goto parse_filerules;
+
+	case sDenyFiles:
+		charptr = &options->deny_files;
+ parse_filerules:
+		/*
+		 * The rules are handed to sftp-server in the environment by
+		 * do_setup_env() in session.c.
+		 */
+		arg = argv_next(&ac, &av);
+		if (!arg || *arg == '\0')
+			fatal("%s line %d: %s missing argument.",
+			    filename, linenum, keyword);
+		if (*activep && *charptr == NULL)
+			*charptr = xstrdup(arg);
+		break;
+
 	case sAllowGroups:
 		chararrayptr = &options->allow_groups;
 		uintptr = &options->num_allow_groups;
