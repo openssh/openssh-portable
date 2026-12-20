@@ -33,8 +33,8 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.\" $OpenBSD: sshd.8,v 1.341 2026/12/19 17:01:57 naddy Exp $
-.Dd $Mdocdate: December 19 2026 $
+.\" $OpenBSD: sshd.8,v 1.342 2026/12/20 09:13:19 djm Exp $
+.Dd $Mdocdate: December 20 2026 $
 .Dt SSHD 8
 .Os
 .Sh NAME
@@ -616,6 +616,10 @@ Multiple
 options may be applied separated by commas.
 Hostnames may include wildcards as described in the PATTERNS section in
 .Xr ssh_config 5 .
+Patterns that can only match addresses, i.e. those containing a colon
+or consisting solely of digits, dots and wildcards with at least one
+digit and one dot (such as 192.0.2.*), are only ever compared against
+numeric addresses and never against requested host names.
 A port specification of
 .Cm *
 matches any port.

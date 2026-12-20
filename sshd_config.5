@@ -33,8 +33,8 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.\" $OpenBSD: sshd_config.5,v 1.422 2026/12/18 02:48:31 djm Exp $
-.Dd $Mdocdate: December 18 2026 $
+.\" $OpenBSD: sshd_config.5,v 1.423 2026/12/20 09:13:19 djm Exp $
+.Dd $Mdocdate: December 20 2026 $
 .Dt SSHD_CONFIG 5
 .Os
 .Sh NAME
@@ -1525,6 +1525,10 @@ An argument of
 can be used to prohibit all listen requests.
 The host name may contain wildcards as described in the PATTERNS section in
 .Xr ssh_config 5 .
+Patterns that can only match addresses, i.e. those containing a colon
+or consisting solely of digits, dots and wildcards with at least one
+digit and one dot (such as 192.0.2.*), are only ever compared against
+numeric addresses and never against requested host names.
 The wildcard
 .Sq *
 can also be used in place of a port number to allow all ports.

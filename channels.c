@@ -1,4 +1,4 @@
-/* $OpenBSD: channels.c,v 1.500 2026/12/18 10:57:31 djm Exp $ */
+/* $OpenBSD: channels.c,v 1.501 2026/12/20 09:13:19 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -4691,9 +4691,6 @@ static int
 remote_open_match(struct permission *allowed_open, struct Forward *fwd,
     int wildcard)
 {
-	int ret;
-	char *lhost;
-
 	/* XXX add ACLs for streamlocal */
 	if (fwd->listen_path != NULL)
 		return 1;
@@ -4706,12 +4703,8 @@ remote_open_match(struct permission *allowed_open, struct Forward *fwd,
 		return 0;
 
 	/* Match hostnames case-insensitively */
-	lhost = xstrdup(wildcard ? "*" : fwd->listen_host);
-	lowercase(lhost);
-	ret = match_pattern(lhost, allowed_open->listen_host);
-	free(lhost);
-
-	return ret;
+	return match_remote_pattern(wildcard ? "*" : fwd->listen_host,
+	    allowed_open->listen_host);
 }
 
 /* Checks whether a requested remote forwarding is permitted */

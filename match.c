@@ -1,4 +1,4 @@
-/* $OpenBSD: match.c,v 1.47 2026/12/18 02:48:31 djm Exp $ */
+/* $OpenBSD: match.c,v 1.48 2026/12/20 09:13:19 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -243,6 +243,41 @@ match_hostname(const char *host, const char *pattern)
 }
 
 /*
+ * Returns non-zero if a host pattern can only have been intended to match
+ * network addresses: CIDR/IPv6 patterns containing ':' or '/', or IPv4
+ * patterns consisting solely of digits, dots and wildcards with at least
+ * one digit and one dot (e.g. "192.0.2.*").
+ */
+static int
+pattern_is_addr(const char *p)
+{
+	return strpbrk(p, ":/") != NULL ||
+	    (strchr(p, '.') != NULL &&
+	    strpbrk(p, "0123456789") != NULL &&
+	    p[strspn(p, "0123456789.*?")] == '\0');
+}
+
+/*
+ * Case-insensitive single-pattern match for an untrusted remote host string
+ * (either a numeric address or a DNS name). Refuses to match a non-numeric
+ * host against a pattern that can only have been intended for addresses.
+ */
+int
+match_remote_pattern(const char *host, const char *pattern)
+{
+	char *lhost;
+	int ret;
+
+	if (pattern_is_addr(pattern) && addr_pton(host, NULL) != 0)
+		return 0;
+	lhost = xstrdup(host);
+	lowercase(lhost);
+	ret = match_pattern(lhost, pattern);
+	free(lhost);
+	return ret;
+}
+
+/*
  * As match_hostname(), but for the name of a remote peer, which is either
  * its numeric address or a name obtained from the DNS. The latter is chosen
  * by whoever controls the reverse mapping of the peer's address, so it is
@@ -266,14 +301,7 @@ match_remote_hostname(const char *host, const char *pattern)
 	tmp = orig = xstrdup(pattern);
 	while ((cp = strsep(&tmp, ",")) != NULL) {
 		p = *cp == '!' ? cp + 1 : cp;
-		/*
-		 * Skip CIDR/IPv6 entries and IPv4 address patterns (digits,
-		 * dots and wildcards containing at least one digit and dot).
-		 */
-		if (strpbrk(p, ":/") != NULL ||
-		    (strchr(p, '.') != NULL &&
-		    strpbrk(p, "0123456789") != NULL &&
-		    strspn(p, "0123456789.*?") == strlen(p)))
+		if (pattern_is_addr(p))
 			continue;
 		if (*hostpat != '\0')
 			strlcat(hostpat, ",", len);
