@@ -1,4 +1,4 @@
-/* $OpenBSD: readconf.c,v 1.432 2026/12/15 11:44:46 djm Exp $ */
+/* $OpenBSD: readconf.c,v 1.433 2026/12/20 07:22:16 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -3518,23 +3518,31 @@ ssh_valid_hostname(const char *s)
 	return 1;
 }
 
-int
-ssh_valid_ruser(const char *s)
+static int
+valid_ruser(const char *s, int allow_brackets)
 {
 	size_t i;
+	const char *bad = allow_brackets ?
+	    "'`\";&<>|(){}$\\*?" : "'`\";&<>|(){}$\\*?[]";
 
 	if (*s == '-')
 		return 0;
 	for (i = 0; s[i] != 0; i++) {
 		if (iscntrl((u_char)s[i]))
 			return 0;
-		if (strchr("'`\";&<>|(){}$\\*?[]", s[i]) != NULL)
+		if (strchr(bad, s[i]) != NULL)
 			return 0;
 		/* Disallow '-' after whitespace */
 		if (isspace((u_char)s[i]) && s[i + 1] == '-')
 			return 0;
 	}
 	return 1;
+}
+
+int
+ssh_valid_ruser(const char *s)
+{
+	return valid_ruser(s, 0);
 }
 
 int
@@ -3577,6 +3585,20 @@ parse_jump(const char *s, Options *o, int strict, int active)
 			}
 			if (tmp_user != NULL && !ssh_valid_ruser(tmp_user)) {
 				error_f("invalid username \"%s\"", tmp_user);
+				goto out;
+			}
+			/*
+			 * All but the last hop are retained verbatim in
+			 * jump_extra, so check the unparsed string too: it
+			 * may contain characters absent from the parsed
+			 * user and host, e.g. URI connection params.
+			 * Allow brackets for IPv6 literals (tmp_user and
+			 * tmp_host already reject them inside usernames
+			 * and hostnames).
+			 */
+			if (!valid_ruser(cp, 1)) {
+				error_f("invalid jump specification \"%s\"",
+				    cp);
 				goto out;
 			}
 		}
