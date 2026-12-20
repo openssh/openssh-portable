@@ -1,4 +1,4 @@
-#	$OpenBSD: hostkey-rotate.sh,v 1.12 2026/12/15 10:16:00 djm Exp $
+#	$OpenBSD: hostkey-rotate.sh,v 1.13 2026/12/20 08:39:16 djm Exp $
 #	Placed in the Public Domain.
 
 tid="hostkey rotate"
@@ -171,6 +171,21 @@ dossh -oStrictHostKeyChecking=yes -oHostKeyAlgorithms=${primary}
 expect_nkeys 1 "host,address"
 check_key_present ${primary} $OBJ/hkr.${primary}.pub.old && fail "old key present"
 check_key_present ${primary} || fail "current key missing"
+
+# Check that sshd does not advertise hostkeys that its own HostKeyAlgorithms
+# excludes: the client must neither learn nor keep them.
+if [ "$primary" != "$secondary" ]; then
+	verbose "check hostkeys excluded by server HostKeyAlgorithms"
+	( cat $OBJ/sshd_proxy.orig ; echo "HostKeyAlgorithms ${primary}" ) \
+	    > $OBJ/sshd_proxy
+	sed 's/^/localhost-with-alias /' $OBJ/hkr.${secondary}.pub \
+	    >> $OBJ/known_hosts
+	expect_nkeys 2 "prepare excluded hostkey"
+	dossh -oStrictHostKeyChecking=yes -oHostKeyAlgorithms=$all_algs
+	expect_nkeys 1 "excluded hostkeys"
+	check_key_present ${primary} || fail "permitted key missing"
+	check_key_present ${secondary} && fail "excluded key present"
+fi
 
 # Add a new hostkey again; a symlinked known_hosts must be left alone
 verbose "symlinked known_hosts is not replaced"
