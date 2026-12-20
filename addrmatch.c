@@ -1,4 +1,4 @@
-/*	$OpenBSD: addrmatch.c,v 1.19 2026/02/14 00:18:34 jsg Exp $ */
+/*	$OpenBSD: addrmatch.c,v 1.21 2026/11/29 10:03:42 djm Exp $ */
 
 /*
  * Copyright (c) 2004-2008 Damien Miller <djm@mindrot.org>
@@ -83,8 +83,11 @@ addr_match_list(const char *addr, const char *_list)
 			}
 			continue;
 		} else {
-			/* If CIDR parse failed, try wildcard string match */
-			if (addr != NULL && match_pattern(addr, cp) == 1)
+			/*
+			 * If CIDR parse failed, try wildcard string match.
+			 * This is case-insensitive, as the CIDR match is.
+			 */
+			if (addr != NULL && match_hostname(addr, cp) == 1)
 				goto foundit;
 		}
 	}
@@ -140,6 +143,7 @@ addr_match_cidr_list(const char *addr, const char *_list)
 			error_f("list entry \"%.100s\" contains invalid "
 			    "characters", cp);
 			ret = -1;
+			break;
 		}
 
 		/* Prefer CIDR address matching */

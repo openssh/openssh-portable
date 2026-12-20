@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-ed25519.c,v 1.25 2026/10/30 03:22:47 djm Exp $ */
+/* $OpenBSD: ssh-ed25519.c,v 1.26 2026/12/19 15:58:34 markus Exp $ */
 /*
  * Copyright (c) 2013 Markus Friedl <markus@openbsd.org>
  *
@@ -115,6 +115,7 @@ ssh_ed25519_deserialize_public(const char *ktype, struct sshbuf *b,
 		freezero(pk, len);
 		return SSH_ERR_INVALID_FORMAT;
 	}
+	freezero(key->ed25519_pk, ED25519_PK_SZ);
 	key->ed25519_pk = pk;
 	return 0;
 }

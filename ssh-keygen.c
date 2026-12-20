@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.502 2026/11/25 08:48:52 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.524 2026/12/20 08:07:42 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -28,6 +28,7 @@
 #include <stdint.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <libgen.h>
 #include <netdb.h>
 #include <paths.h>
 #include <pwd.h>
@@ -67,7 +68,7 @@
 #include "ssh-pkcs11.h"
 #endif
 
-#define DEFAULT_KEY_TYPE_NAME "ed25519"
+#define DEFAULT_KEY_TYPE_NAME "ecdsa"
 
 /*
  * Default number of bits in the RSA and ECDSA keys.  These value can be
@@ -78,7 +79,7 @@
  * Management Part 1 rev 4 section 5.6.1.
  */
 #define DEFAULT_BITS		3072
-#define DEFAULT_BITS_ECDSA	256
+#define DEFAULT_BITS_ECDSA	384
 
 #define KEY_COMMENT_MAX		(NI_MAXHOST + 1024)
 
@@ -253,9 +254,13 @@ ask_filename(struct passwd *pw, const char *prompt)
 		case KEY_ECDSA:
 			name = _PATH_SSH_CLIENT_ID_ECDSA;
 			break;
-		case KEY_ECDSA_SK_CERT:
-		case KEY_ECDSA_SK:
+		case KEY_ECDSA_P256_SK_CERT:
+		case KEY_ECDSA_P256_SK:
 			name = _PATH_SSH_CLIENT_ID_ECDSA_SK;
+			break;
+		case KEY_ECDSA_P384_SK_CERT:
+		case KEY_ECDSA_P384_SK:
+			name = _PATH_SSH_CLIENT_ID_ECDSA384_SK;
 			break;
 		case KEY_RSA_CERT:
 		case KEY_RSA:
@@ -272,6 +277,10 @@ ask_filename(struct passwd *pw, const char *prompt)
 		case KEY_MLDSA44_ED25519:
 		case KEY_MLDSA44_ED25519_CERT:
 			name = _PATH_SSH_CLIENT_ID_MLDSA44_ED25519;
+			break;
+		case KEY_MLDSA87_P384:
+		case KEY_MLDSA87_P384_CERT:
+			name = _PATH_SSH_CLIENT_ID_MLDSA87_P384;
 			break;
 		default:
 			fatal("bad key type");
@@ -640,16 +649,14 @@ do_convert_from_ssh2(struct passwd *pw, struct sshkey **k, int *private)
 {
 	int r, blen, escaped = 0;
 	u_int len;
-	char line[1024];
-	struct sshbuf *buf;
-	char encoded[8096];
+	char line[1024], *encoded;
+	struct sshbuf *buf, *b64;
 	FILE *fp;
 
-	if ((buf = sshbuf_new()) == NULL)
+	if ((buf = sshbuf_new()) == NULL || (b64 = sshbuf_new()) == NULL)
 		fatal("sshbuf_new failed");
 	if ((fp = fopen(identity_file, "r")) == NULL)
 		fatal("%s: %s: %s", __progname, identity_file, strerror(errno));
-	encoded[0] = '\0';
 	while ((blen = get_line(fp, line, sizeof(line))) != -1) {
 		if (blen > 0 && line[blen - 1] == '\\')
 			escaped++;
@@ -668,8 +675,12 @@ do_convert_from_ssh2(struct passwd *pw, struct sshkey **k, int *private)
 			/* fprintf(stderr, "escaped: %s", line); */
 			continue;
 		}
-		strlcat(encoded, line, sizeof(encoded));
+		if ((r = sshbuf_put(b64, line, strlen(line))) != 0)
+			fatal_fr(r, "sshbuf_put");
 	}
+	if ((encoded = sshbuf_dup_string(b64)) == NULL)
+		fatal_f("sshbuf_dup_string failed");
+	sshbuf_free(b64);
 	len = strlen(encoded);
 	if (((len % 4) == 3) &&
 	    (encoded[len-1] == '=') &&
@@ -678,6 +689,7 @@ do_convert_from_ssh2(struct passwd *pw, struct sshkey **k, int *private)
 		encoded[len-3] = '\0';
 	if ((r = sshbuf_b64tod(buf, encoded)) != 0)
 		fatal_fr(r, "base64 decode");
+	freezero(encoded, len);
 	if (*private) {
 		if ((*k = do_convert_private_ssh2(buf)) == NULL)
 			fatal_f("private key conversion failed");
@@ -713,6 +725,8 @@ do_convert_from_pkcs8(struct sshkey **k, int *private)
 			fatal("sshkey_new failed");
 		if (((*k)->ecdsa_nid = sshkey_ecdsa_fixup_group(pubkey)) == -1)
 			fatal("sshkey_ecdsa_fixup_group failed");
+		if (sshkey_curve_nid_to_name((*k)->ecdsa_nid) == NULL)
+			fatal_f("unsupported EC curve");
 		(*k)->type = KEY_ECDSA;
 		(*k)->pkey = pubkey;
 		pubkey = NULL;
@@ -943,9 +957,9 @@ do_fingerprint(struct passwd *pw)
 {
 	FILE *f;
 	struct sshkey *public = NULL;
-	char *comment = NULL, *cp, *ep, *line = NULL;
+	char *comment = NULL, *cp, *line = NULL;
 	size_t linesize = 0;
-	int i, invalid = 1;
+	int invalid = 1;
 	const char *path;
 	u_long lnum = 0;
 
@@ -961,8 +975,11 @@ do_fingerprint(struct passwd *pw)
 
 	while (getline(&line, &linesize, f) != -1) {
 		lnum++;
-		cp = line;
-		cp[strcspn(cp, "\r\n")] = '\0';
+		/*
+		 * Only trim the end of the line; the programs that consume
+		 * these files don't stop at an embedded CR, so neither may we.
+		 */
+		rtrim(line);
 		/* Trim leading space and comments */
 		cp = line + strspn(line, " \t");
 		if (*cp == '#' || *cp == '\0')
@@ -975,48 +992,40 @@ do_fingerprint(struct passwd *pw)
 
 		/*
 		 * Try private keys first. Assume a key is private if
-		 * the first line is a "-----BEGIN ... PRIVATE KEY-----"
-		 * header and we're not reading from stdin (XXX support
-		 * private keys on stdin). Keep going afterwards: ssh(1)
-		 * and sshd(8) would use any public keys that follow, so
-		 * they must be listed too.
+		 * "SSH PRIVATE KEY" appears on the first line and we're
+		 * not reading from stdin (XXX support private keys on stdin).
 		 */
 		if (lnum == 1 && strcmp(identity_file, "-") != 0 &&
-		    strncmp(line, "-----BEGIN ", 11) == 0 &&
-		    strstr(line, "PRIVATE KEY") != NULL) {
+		    strstr(cp, "PRIVATE KEY") != NULL) {
+			free(line);
+			fclose(f);
 			fingerprint_private(path);
-			invalid = 0;
-			continue;
+			exit(0);
 		}
 
 		/*
 		 * If it's not a private key, then this must be prepared to
 		 * accept a public key prefixed with a hostname or options.
-		 * Try a bare key first, otherwise skip the leading stuff.
+		 * Try a bare key first, otherwise skip the leading stuff
+		 * the same way that ssh(1) and sshd(8) do.
 		 */
 		comment = NULL;
 		if ((public = try_read_key(&cp)) == NULL) {
-			i = strtol(cp, &ep, 10);
-			if (i == 0 || ep == NULL ||
-			    (*ep != ' ' && *ep != '\t')) {
-				int quoted = 0;
-
-				comment = cp;
-				for (; *cp && (quoted || (*cp != ' ' &&
-				    *cp != '\t')); cp++) {
-					if (*cp == '\\' && cp[1] == '"')
-						cp++;	/* Skip both */
-					else if (*cp == '"')
-						quoted = !quoted;
-				}
-				if (!*cp)
-					continue;
+			comment = cp;
+			if (*cp == '@') {
+				/* known_hosts marker; hostnames follow */
+				cp += strcspn(cp, " \t");
+				skip_space(&cp);
+				cp += strcspn(cp, " \t");
+			} else
+				(void)sshkey_advance_past_options(&cp);
+			if (*cp != '\0')
 				*cp++ = '\0';
-			}
+			skip_space(&cp);
 		}
 		/* Retry after parsing leading hostname/key options */
 		if (public == NULL && (public = try_read_key(&cp)) == NULL) {
-			debug("%s:%lu: not a public key", path, lnum);
+			logit("%s:%lu: not a public key", path, lnum);
 			continue;
 		}
 
@@ -1054,6 +1063,10 @@ do_gen_all_hostkeys(struct passwd *pw)
 #ifdef USE_MLDSA
 		{ "mldsa44-ed25519", "MLDSA44-ED25519",
 		     _PATH_HOST_MLDSA44_ED25519_KEY_FILE },
+# ifdef WITH_OPENSSL
+		{ "mldsa87-p384", "MLDSA87-P384",
+		     _PATH_HOST_MLDSA87_P384_KEY_FILE },
+# endif /* WITH_OPENSSL */
 #endif
 		{ NULL, NULL, NULL }
 	};
@@ -1294,8 +1307,8 @@ static void
 do_known_hosts(struct passwd *pw, const char *name, int find_host,
     int delete_host, int hash_hosts)
 {
-	char *cp, tmp[PATH_MAX], old[PATH_MAX];
-	int r, fd, infd, oerrno, inplace;
+	char *cp, *dir, *file = identity_file, tmp[PATH_MAX], old[PATH_MAX];
+	int r, fd = -1, infd, oerrno, inplace;
 	struct known_hosts_ctx ctx;
 	u_int foreach_options;
 	struct stat sb;
@@ -1317,11 +1330,29 @@ do_known_hosts(struct passwd *pw, const char *name, int find_host,
 	inplace = !find_host && (hash_hosts || delete_host);
 
 	/*
+	 * Rewriting in place involves the file itself, a temporary copy and
+	 * a backup, all of which must live side by side. Walk the directory
+	 * part of the path a single time by changing into it, and from then
+	 * on name everything relative to that directory, so that no later
+	 * step can be steered elsewhere by someone altering the path while
+	 * we work.
+	 */
+	if (inplace) {
+		dir = xstrdup(identity_file);
+		file = xstrdup(identity_file);
+		if ((cp = dirname(dir)) == NULL || chdir(cp) == -1 ||
+		    (file = basename(file)) == NULL)
+			fatal("Cannot enter directory of %s: %s",
+			    identity_file, strerror(errno));
+		free(dir);
+	}
+
+	/*
 	 * Open the file once and take both its mode and its contents from
 	 * that descriptor, so the permissions applied to the copy are those
 	 * of the file actually read.
 	 */
-	if ((infd = open(identity_file, O_RDONLY)) == -1)
+	if ((infd = open(file, O_RDONLY)) == -1)
 		fatal("Cannot open %s: %s", identity_file, strerror(errno));
 	if (fstat(infd, &sb) != 0)
 		fatal("Cannot stat %s: %s", identity_file, strerror(errno));
@@ -1338,9 +1369,9 @@ do_known_hosts(struct passwd *pw, const char *name, int find_host,
 	ctx.delete_host = delete_host;
 
 	if (inplace) {
-		if (strlcpy(tmp, identity_file, sizeof(tmp)) >= sizeof(tmp) ||
+		if (strlcpy(tmp, file, sizeof(tmp)) >= sizeof(tmp) ||
 		    strlcat(tmp, ".XXXXXXXXXX", sizeof(tmp)) >= sizeof(tmp) ||
-		    strlcpy(old, identity_file, sizeof(old)) >= sizeof(old) ||
+		    strlcpy(old, file, sizeof(old)) >= sizeof(old) ||
 		    strlcat(old, ".old", sizeof(old)) >= sizeof(old))
 			fatal("known_hosts path too long");
 		umask(077);
@@ -1371,7 +1402,7 @@ do_known_hosts(struct passwd *pw, const char *name, int find_host,
 		 * Keep the copy private unless it is about to replace the
 		 * original, in which case it inherits the original's mode.
 		 */
-		if (!ctx.invalid && (!delete_host || ctx.found_key))
+		if (!ctx.invalid && (!delete_host || ctx.found_key) && fd != -1)
 			(void)fchmod(fd, sb.st_mode & 0644);
 		if (ferror(ctx.out) || fclose(ctx.out) != 0) {
 			oerrno = errno;
@@ -1396,11 +1427,11 @@ do_known_hosts(struct passwd *pw, const char *name, int find_host,
 		/* Backup existing file */
 		if (unlink(old) == -1 && errno != ENOENT)
 			fatal("unlink %.100s: %s", old, strerror(errno));
-		if (link(identity_file, old) == -1)
+		if (link(file, old) == -1)
 			fatal("link %.100s to %.100s: %s", identity_file, old,
 			    strerror(errno));
 		/* Move new one into place */
-		if (rename(tmp, identity_file) == -1) {
+		if (rename(tmp, file) == -1) {
 			error("rename\"%s\" to \"%s\": %s", tmp, identity_file,
 			    strerror(errno));
 			unlink(tmp);
@@ -1409,9 +1440,11 @@ do_known_hosts(struct passwd *pw, const char *name, int find_host,
 		}
 
 		printf("%s updated.\n", identity_file);
-		printf("Original contents retained as %s\n", old);
+		printf("Original contents retained as %s.old\n",
+		    identity_file);
 		if (ctx.has_unhashed) {
-			logit("WARNING: %s contains unhashed entries", old);
+			logit("WARNING: %s.old contains unhashed entries",
+			    identity_file);
 			logit("Delete this file to ensure privacy "
 			    "of hostnames");
 		}
@@ -1496,11 +1529,21 @@ do_change_passphrase(struct passwd *pw, char * const *opts, size_t nopts)
 		passphrase1 = xstrdup(identity_new_passphrase);
 		passphrase2 = NULL;
 	} else {
+		/*
+		 * An empty passphrase removes the encryption, so don't
+		 * accept a failed or cancelled prompt as an empty one.
+		 */
 		passphrase1 =
 			read_passphrase("Enter new passphrase (empty for no "
-			    "passphrase): ", RP_ALLOW_STDIN);
+			    "passphrase): ", RP_ALLOW_STDIN|RP_ALLOW_EOF);
+		if (passphrase1 == NULL)
+			fatal("Unable to read new passphrase; key not changed");
 		passphrase2 = read_passphrase("Enter same passphrase again: ",
-		    RP_ALLOW_STDIN);
+		    RP_ALLOW_STDIN|RP_ALLOW_EOF);
+		if (passphrase2 == NULL) {
+			freezero(passphrase1, strlen(passphrase1));
+			fatal("Unable to read new passphrase; key not changed");
+		}
 
 		/* Verify that they are the same. */
 		if (strcmp(passphrase1, passphrase2) != 0) {
@@ -2120,10 +2163,26 @@ add_cert_option(char *opt)
 		fatal("Unsupported certificate option \"%s\"", opt);
 }
 
+/*
+ * Prepare a string taken from a certificate or key file for display.
+ * Escapes control characters, including newlines, so they can't mess up
+ * the output. Caller must free the result.
+ */
+static char *
+escape_string(const char *s)
+{
+	char *ret;
+	int width = INT_MAX;
+
+	if (asmprintf(&ret, INT_MAX, &width, "%s", s) == -1)
+		fatal_f("asmprintf failed");
+	return ret;
+}
+
 static void
 show_options(struct sshbuf *optbuf, int in_critical)
 {
-	char *name, *arg, *hex;
+	char *name, *arg, *hex, *esc;
 	struct sshbuf *options, *option = NULL;
 	int r;
 
@@ -2135,7 +2194,9 @@ show_options(struct sshbuf *optbuf, int in_critical)
 		if ((r = sshbuf_get_cstring(options, &name, NULL)) != 0 ||
 		    (r = sshbuf_froms(options, &option)) != 0)
 			fatal_fr(r, "parse option");
-		printf("                %s", name);
+		esc = escape_string(name);
+		printf("                %s", esc);
+		free(esc);
 		if (!in_critical &&
 		    (strcmp(name, "permit-X11-forwarding") == 0 ||
 		    strcmp(name, "permit-agent-forwarding") == 0 ||
@@ -2149,7 +2210,9 @@ show_options(struct sshbuf *optbuf, int in_critical)
 		    strcmp(name, "source-address") == 0)) {
 			if ((r = sshbuf_get_cstring(option, &arg, NULL)) != 0)
 				fatal_fr(r, "parse critical");
-			printf(" %s\n", arg);
+			esc = escape_string(arg);
+			printf(" %s\n", esc);
+			free(esc);
 			free(arg);
 		} else if (in_critical &&
 		    strcmp(name, "verify-required") == 0) {
@@ -2173,7 +2236,7 @@ show_options(struct sshbuf *optbuf, int in_critical)
 static void
 print_cert(struct sshkey *key)
 {
-	char valid[64], *key_fp, *ca_fp;
+	char valid[64], *key_fp, *ca_fp, *esc;
 	u_int i;
 
 	key_fp = sshkey_fingerprint(key, fingerprint_hash, SSH_FP_DEFAULT);
@@ -2189,16 +2252,20 @@ print_cert(struct sshkey *key)
 	printf("        Signing CA: %s %s (using %s)\n",
 	    sshkey_type(key->cert->signature_key), ca_fp,
 	    key->cert->signature_type);
-	printf("        Key ID: \"%s\"\n", key->cert->key_id);
+	esc = escape_string(key->cert->key_id);
+	printf("        Key ID: \"%s\"\n", esc);
+	free(esc);
 	printf("        Serial: %llu\n", (unsigned long long)key->cert->serial);
 	printf("        Valid: %s\n", valid);
 	printf("        Principals: ");
 	if (key->cert->nprincipals == 0)
 		printf("(none)\n");
 	else {
-		for (i = 0; i < key->cert->nprincipals; i++)
-			printf("\n                %s",
-			    key->cert->principals[i]);
+		for (i = 0; i < key->cert->nprincipals; i++) {
+			esc = escape_string(key->cert->principals[i]);
+			printf("\n                %s", esc);
+			free(esc);
+		}
 		printf("\n");
 	}
 	printf("        Critical Options: ");
@@ -2356,13 +2423,18 @@ update_krl_from_file(struct passwd *pw, const char *file, int wild_ca,
 		lnum++;
 		was_explicit_key = was_sha1 = was_sha256 = was_hash = 0;
 		cp = line + strspn(line, " \t");
-		/* Trim trailing space, comments and strip \n */
+		/*
+		 * Trim trailing space, comments and strip \n. A '#' starts a
+		 * comment only at the start of the line or after whitespace,
+		 * since key IDs may legitimately contain this character.
+		 */
 		for (i = 0, r = -1; cp[i] != '\0'; i++) {
-			if (cp[i] == '#' || cp[i] == '\n') {
+			if (cp[i] == '\n' ||
+			    (cp[i] == '#' && (i == 0 || r != -1))) {
 				cp[i] = '\0';
 				break;
 			}
-			if (cp[i] == ' ' || cp[i] == '\t') {
+			if (cp[i] == ' ' || cp[i] == '\t' || cp[i] == '\r') {
 				/* Remember the start of a span of whitespace */
 				if (r == -1)
 					r = i;
@@ -2382,7 +2454,8 @@ update_krl_from_file(struct passwd *pw, const char *file, int wild_ca,
 			cp = cp + strspn(cp, " \t");
 			errno = 0;
 			serial = strtoull(cp, &ep, 0);
-			if (*cp == '\0' || (*ep != '\0' && *ep != '-'))
+			if (*cp < '0' || *cp > '9' ||
+			    (*ep != '\0' && *ep != '-'))
 				fatal("%s:%lu: invalid serial \"%s\"",
 				    path, lnum, cp);
 			if (errno == ERANGE && serial == ULLONG_MAX)
@@ -2393,7 +2466,7 @@ update_krl_from_file(struct passwd *pw, const char *file, int wild_ca,
 				cp = ep + 1;
 				errno = 0;
 				serial2 = strtoull(cp, &ep, 0);
-				if (*cp == '\0' || *ep != '\0')
+				if (*cp < '0' || *cp > '9' || *ep != '\0')
 					fatal("%s:%lu: invalid serial \"%s\"",
 					    path, lnum, cp);
 				if (errno == ERANGE && serial2 == ULLONG_MAX)
@@ -2416,6 +2489,8 @@ update_krl_from_file(struct passwd *pw, const char *file, int wild_ca,
 			}
 			cp += 3;
 			cp = cp + strspn(cp, " \t");
+			if (*cp == '\0')
+				fatal("%s:%lu: missing key ID", path, lnum);
 			if (ssh_krl_revoke_cert_by_key_id(krl, ca, cp) != 0)
 				fatal_f("revoke key ID failed");
 		} else if (strncasecmp(cp, "hash:", 5) == 0) {
@@ -2482,6 +2557,62 @@ update_krl_from_file(struct passwd *pw, const char *file, int wild_ca,
 	free(path);
 }
 
+/*
+ * Write a KRL. ssh(1) and sshd(8) may consult a KRL at any time and treat
+ * an empty file as one that revokes nothing, so an existing KRL is never
+ * truncated and rewritten; the new contents are written to a temporary
+ * file that is then renamed into place.
+ */
+static void
+write_krl(const char *path, struct sshbuf *kbuf)
+{
+	char resolved[PATH_MAX], *tmp = NULL;
+	struct stat sb;
+	mode_t mode;
+	int r, fd, oerrno, exists;
+
+	exists = stat(path, &sb) == 0;
+	if (exists && !S_ISREG(sb.st_mode)) {
+		/* Can't be replaced by rename, e.g. /dev/stdout */
+		if ((r = sshbuf_write_file(path, kbuf)) != 0)
+			fatal_r(r, "write %s", path);
+		return;
+	}
+	if (exists) {
+		/* rename(2) would replace a symlink and not its target */
+		if (realpath(path, resolved) == NULL)
+			fatal("realpath %s: %s", path, strerror(errno));
+		path = resolved;
+		mode = sb.st_mode & 0777;
+	} else {
+		mode = umask(077);
+		umask(mode);
+		mode = 0644 & ~mode;
+	}
+	xasprintf(&tmp, "%s.XXXXXXXXXX", path);
+	if ((fd = mkstemp(tmp)) == -1)
+		fatal("Cannot create temporary file for KRL \"%s\": %s",
+		    path, strerror(errno));
+	/* Keep ownership where possible, but don't admit a different group */
+	if (exists && fchown(fd, sb.st_uid, sb.st_gid) == -1 &&
+	    fchown(fd, (uid_t)-1, sb.st_gid) == -1)
+		mode &= ~070;
+	if (fchmod(fd, mode) == -1 ||
+	    atomicio(vwrite, fd, sshbuf_mutable_ptr(kbuf),
+	    sshbuf_len(kbuf)) != sshbuf_len(kbuf) || fsync(fd) == -1) {
+		oerrno = errno;
+		close(fd);
+		unlink(tmp);
+		fatal("write %s: %s", tmp, strerror(oerrno));
+	}
+	if (close(fd) == -1 || rename(tmp, path) == -1) {
+		oerrno = errno;
+		unlink(tmp);
+		fatal("write %s: %s", path, strerror(oerrno));
+	}
+	free(tmp);
+}
+
 static void
 do_gen_krl(struct passwd *pw, int updating, const char *ca_key_path,
     unsigned long long krl_version, const char *krl_comment,
@@ -2510,6 +2641,11 @@ do_gen_krl(struct passwd *pw, int updating, const char *ca_key_path,
 			tmp = tilde_expand_filename(ca_key_path, pw->pw_uid);
 			if ((r = sshkey_load_public(tmp, &ca, NULL)) != 0)
 				fatal_r(r, "Cannot load CA public key %s", tmp);
+			/* Certificates are only ever signed by plain keys */
+			if (sshkey_is_cert(ca)) {
+				fatal("%s is a certificate and cannot be "
+				    "used as a CA key", tmp);
+			}
 			free(tmp);
 		}
 	}
@@ -2531,8 +2667,7 @@ do_gen_krl(struct passwd *pw, int updating, const char *ca_key_path,
 		fatal("sshbuf_new failed");
 	if (ssh_krl_to_blob(krl, kbuf) != 0)
 		fatal("Couldn't generate KRL");
-	if ((r = sshbuf_write_file(identity_file, kbuf)) != 0)
-		fatal("write %s: %s", identity_file, strerror(errno));
+	write_krl(identity_file, kbuf);
 	sshbuf_free(kbuf);
 	ssh_krl_free(krl);
 	sshkey_free(ca);
@@ -2544,11 +2679,14 @@ check_krl_key(struct ssh_krl *krl, const struct sshkey *k,
     const char *path, const char *comment)
 {
 	int r;
+	char *esc;
 
 	r = ssh_krl_check_key(krl, k);
+	esc = escape_string(comment);
 	printf("%s%s%s%s: %s\n", path,
-	    *comment ? " (" : "", comment, *comment ? ")" : "",
+	    *esc ? " (" : "", esc, *esc ? ")" : "",
 	    r == 0 ? "ok" : "REVOKED");
+	free(esc);
 	return r != 0;
 }
 
@@ -2575,7 +2713,7 @@ check_krl_file(struct ssh_krl *krl, const char *path, int *revokedp)
 		if (*cp == '#' || *cp == '\0')
 			continue;
 		/* Stop if this looks like a private key */
-		if (strncmp(cp, "-----BEGIN", 10) == 0)
+		if (nkeys == 0 && strncmp(cp, "-----BEGIN", 10) == 0)
 			break;
 		if ((k = try_read_key(&cp)) == NULL)
 			fatal("%s:%lu: invalid key", path, lnum);
@@ -2594,7 +2732,8 @@ static void
 do_check_krl(struct passwd *pw, int print_krl, int argc, char **argv)
 {
 	int i, r, ret = 0;
-	char *comment;
+	char *comment, *pubpath;
+	u_long nkeys;
 	struct ssh_krl *krl;
 	struct sshkey *k;
 
@@ -2608,6 +2747,11 @@ do_check_krl(struct passwd *pw, int print_krl, int argc, char **argv)
 		if (check_krl_file(krl, argv[i], &ret) != 0)
 			continue;
 		/* No public keys found; try the ".pub" suffix or a private key */
+		xasprintf(&pubpath, "%s.pub", argv[i]);
+		nkeys = check_krl_file(krl, pubpath, &ret);
+		free(pubpath);
+		if (nkeys != 0)
+			continue;
 		if ((r = sshkey_load_public(argv[i], &k, &comment)) != 0)
 			fatal_r(r, "Cannot load public key %s", argv[i]);
 		if (check_krl_key(krl, k, argv[i],
@@ -2982,7 +3126,7 @@ done:
 		if ((r = sshkey_write(sign_key, stdout)) == 0)
 			fputc('\n', stdout);
 		else {
-			error_r(r, "Could not print public key.\n");
+			error_r(r, "Could not print public key.");
 			ret = -1;
 		}
 	}
@@ -3187,8 +3331,17 @@ read_check_passphrase(const char *prompt1, const char *prompt2,
 	char *passphrase1, *passphrase2;
 
 	for (;;) {
-		passphrase1 = read_passphrase(prompt1, RP_ALLOW_STDIN);
-		passphrase2 = read_passphrase(prompt2, RP_ALLOW_STDIN);
+		/* A failed or cancelled prompt is not an empty passphrase */
+		passphrase1 = read_passphrase(prompt1,
+		    RP_ALLOW_STDIN|RP_ALLOW_EOF);
+		if (passphrase1 == NULL)
+			fatal("Unable to read passphrase");
+		passphrase2 = read_passphrase(prompt2,
+		    RP_ALLOW_STDIN|RP_ALLOW_EOF);
+		if (passphrase2 == NULL) {
+			freezero(passphrase1, strlen(passphrase1));
+			fatal("Unable to read passphrase");
+		}
 		if (strcmp(passphrase1, passphrase2) == 0) {
 			freezero(passphrase2, strlen(passphrase2));
 			return passphrase1;
@@ -3250,9 +3403,14 @@ sk_suffix(const char *application, const uint8_t *user, size_t userlen)
 	slen = userlen - i;
 	if (asmprintf(&cp, INT_MAX, NULL, "%.*s", (int)slen, user) == -1)
 		fatal_f("asmprintf failed");
-	/* Don't emit a user-id that contains path or control characters */
+	/*
+	 * Don't emit a user-id that contains path or control characters.
+	 * NB. asmprintf() without a width doesn't escape \r, \n or \t and
+	 * "%s" stops at an embedded NUL, so check for these explicitly.
+	 */
 	if (strchr(cp, '/') != NULL || strstr(cp, "..") != NULL ||
-	    strchr(cp, '\\') != NULL) {
+	    strchr(cp, '\\') != NULL || strpbrk(cp, "\r\n\t") != NULL ||
+	    memchr(user, '\0', slen) != NULL) {
 		free(cp);
 		cp = tohex(user, slen);
 	}
@@ -3270,6 +3428,7 @@ do_download_sk(const char *skprovider, const char *device)
 	char *fp, *pin = NULL, *pass = NULL, *path, *pubpath;
 	const char *ext;
 	struct sshkey *key;
+	struct stat st;
 
 	if (skprovider == NULL)
 		fatal("Cannot download keys without provider");
@@ -3292,8 +3451,20 @@ do_download_sk(const char *skprovider, const char *device)
 		freezero(pin, strlen(pin));
 
 	for (i = 0; i < nsrks; i++) {
+		const char *ktype;
+
 		key = srks[i]->key;
-		if (key->type != KEY_ECDSA_SK && key->type != KEY_ED25519_SK) {
+		switch (key->type) {
+		case KEY_ECDSA_P256_SK:
+			ktype = "ecdsa_sk";
+			break;
+		case KEY_ECDSA_P384_SK:
+			ktype = "ecdsa384_sk";
+			break;
+		case KEY_ED25519_SK:
+			ktype = "ed25519_sk";
+			break;
+		default:
 			error("Unsupported key type %s (%d)",
 			    sshkey_type(key), key->type);
 			continue;
@@ -3305,13 +3476,20 @@ do_download_sk(const char *skprovider, const char *device)
 		    sshkey_type(key), fp, key->sk_application, key->sk_flags);
 		ext = sk_suffix(key->sk_application,
 		    srks[i]->user_id, srks[i]->user_id_len);
-		xasprintf(&path, "id_%s_rk%s%s",
-		    key->type == KEY_ECDSA_SK ? "ecdsa_sk" : "ed25519_sk",
+		xasprintf(&path, "id_%s_rk%s%s", ktype,
 		    *ext == '\0' ? "" : "_", ext);
 
-		/* If the file already exists, ask the user to confirm. */
-		if (!confirm_overwrite(path)) {
+		xasprintf(&pubpath, "%s.pub", path);
+
+		/*
+		 * If either file already exists, ask the user to confirm.
+		 * The name is chosen by the token, so the public key file
+		 * may exist without the private one (e.g. a certificate).
+		 */
+		if (!confirm_overwrite(stat(path, &st) == 0 ?
+		    path : pubpath)) {
 			free(path);
+			free(pubpath);
 			break;
 		}
 
@@ -3323,6 +3501,7 @@ do_download_sk(const char *skprovider, const char *device)
 		    openssh_format_cipher, rounds)) != 0) {
 			error_r(r, "Saving key \"%s\" failed", path);
 			free(path);
+			free(pubpath);
 			break;
 		}
 		if (!quiet) {
@@ -3333,7 +3512,6 @@ do_download_sk(const char *skprovider, const char *device)
 		}
 
 		/* Save public key too */
-		xasprintf(&pubpath, "%s.pub", path);
 		free(path);
 		if ((r = sshkey_save_public(key, pubpath,
 		    key->sk_application)) != 0) {
@@ -3395,8 +3573,9 @@ usage(void)
 	fprintf(stderr,
 	    "usage: ssh-keygen [-q] [-a rounds] [-b bits] [-C comment] [-f output_keyfile]\n"
 	    "                  [-m format] [-N new_passphrase] [-O option]\n"
-	    "                  [-t ecdsa|ecdsa-sk|ed25519|ed25519-sk|mldsa44-ed25519|rsa]\n"
-	    "                  [-w provider] [-Z cipher]\n"
+	    "                  [-t ecdsa|ecdsa-sk|ecdsa384-sk|ed25519|ed25519-sk|\n"
+	    "                      mldsa44-ed25519|mldsa87-p384|rsa] [-w provider]\n"
+	    "                  [-Z cipher]\n"
 	    "       ssh-keygen -p [-a rounds] [-f keyfile] [-m format] [-N new_passphrase]\n"
 	    "                   [-P old_passphrase] [-Z cipher]\n"
 #ifdef WITH_OPENSSL
@@ -3813,6 +3992,10 @@ main(int argc, char **argv)
 		error("Cannot use -l with -H or -R.");
 		usage();
 	}
+	if (delete_host && (find_host || hash_hosts)) {
+		error("Cannot use -R with -F or -H.");
+		usage();
+	}
 	if (gen_krl) {
 		do_gen_krl(pw, update_krl, ca_key_path,
 		    cert_serial, identity_comment, argc, argv);
@@ -3937,7 +4120,8 @@ main(int argc, char **argv)
 		printf("Generating public/private %s key pair.\n",
 		    key_type_name);
 	switch (type) {
-	case KEY_ECDSA_SK:
+	case KEY_ECDSA_P256_SK:
+	case KEY_ECDSA_P384_SK:
 	case KEY_ED25519_SK:
 		for (i = 0; i < nopts; i++) {
 			if (strcasecmp(opts[i], "no-touch-required") == 0) {

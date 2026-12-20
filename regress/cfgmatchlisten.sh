@@ -1,4 +1,4 @@
-#	$OpenBSD: cfgmatchlisten.sh,v 1.4 2024/03/25 01:40:47 dtucker Exp $
+#	$OpenBSD: cfgmatchlisten.sh,v 1.5 2026/12/20 09:13:53 djm Exp $
 #	Placed in the Public Domain.
 
 tid="sshd_config matchlisten"
@@ -200,3 +200,41 @@ done
 trace "match permitlisten 127.0.0.1 server config w/key opts (wrong bare)"
 expect_client_fail "nomatch 127.0.0.1 w/key opts (wrong bare)" \
     -F $OBJ/ssh_config
+
+# An address pattern must match addresses only: a hostname that happens to
+# match the glob must not be accepted, as it would be resolved at bind time.
+cp /dev/null $OBJ/authorized_keys_$USER
+for t in ${SSH_KEYTYPES}; do
+	cat $OBJ/$t.pub >> $OBJ/authorized_keys_$USER
+done
+cp $OBJ/sshd_proxy_bak $OBJ/sshd_proxy
+echo "PermitListen 127.0.0.*:${fwdport}" >>$OBJ/sshd_proxy
+trace "match permitlisten address pattern w/address"
+expect_client_ok -F $OBJ/ssh_proxy
+${SSH} -q -p $fwdport -F $OBJ/ssh_config somehost true || \
+    fail "match permitlisten address pattern w/address"
+stop_client
+
+fwd="-R 127.0.0.1.example.com:${fwdport}:127.0.0.1:$PORT"
+trace "nomatch permitlisten address pattern w/hostname"
+expect_client_fail "nomatch permitlisten address pattern w/hostname" \
+    -F $OBJ/ssh_proxy
+
+# A hostname pattern still matches a hostname.
+cp $OBJ/sshd_proxy_bak $OBJ/sshd_proxy
+echo "PermitListen *.example.com:${fwdport}" >>$OBJ/sshd_proxy
+trace "match permitlisten hostname pattern w/hostname"
+expect_client_ok -F $OBJ/ssh_proxy
+${SSH} -q -p $fwdport -F $OBJ/ssh_config somehost true || \
+    fail "match permitlisten hostname pattern w/hostname"
+stop_client
+
+# A digit-prefix hostname pattern without a dot still matches a hostname.
+cp $OBJ/sshd_proxy_bak $OBJ/sshd_proxy
+echo "PermitListen 1*:${fwdport}" >>$OBJ/sshd_proxy
+fwd="-R 1host.example.com:${fwdport}:127.0.0.1:$PORT"
+trace "match permitlisten digit-prefix pattern w/hostname"
+expect_client_ok -F $OBJ/ssh_proxy
+${SSH} -q -p $fwdport -F $OBJ/ssh_config somehost true || \
+    fail "match permitlisten digit-prefix pattern w/hostname"
+stop_client

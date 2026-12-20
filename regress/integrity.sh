@@ -1,12 +1,12 @@
-#	$OpenBSD: integrity.sh,v 1.25 2023/03/01 09:29:32 dtucker Exp $
+#	$OpenBSD: integrity.sh,v 1.28 2026/12/13 11:46:34 djm Exp $
 #	Placed in the Public Domain.
 
 tid="integrity"
 cp $OBJ/sshd_proxy $OBJ/sshd_proxy_bak
 
-# start at byte 2900 (i.e. after kex) and corrupt at different offsets
+# start after kex and corrupt at different offsets
 tries=10
-startoffset=2900
+startoffset=8192
 macs=`${SSH} -Q mac`
 # The following are not MACs, but ciphers with integrated integrity. They are
 # handled specially below.
@@ -19,6 +19,8 @@ macs="$macs `${SSH} -Q cipher-auth`"
 
 # sshd-command for proxy (see test-exec.sh)
 cmd="$SUDO env SSH_SK_HELPER="$SSH_SK_HELPER" sh ${OBJ}/sshd-log-wrapper.sh -i -f $OBJ/sshd_proxy"
+
+increase_datafile_size 16384
 
 for m in $macs; do
 	trace "test $tid: mac $m"
@@ -48,7 +50,7 @@ for m in $macs; do
 		verbose "test $tid: $m @$off"
 		${SSH} $macopt -F $OBJ/ssh_proxy -o "$pxy" \
 		    -oServerAliveInterval=1 -oServerAliveCountMax=30 \
-		    999.999.999.999 'printf "%4096s" " "' >/dev/null
+		    999.999.999.999 "cat $DATA" >/dev/null
 		if [ $? -eq 0 ]; then
 			fail "ssh -m $m succeeds with bit-flip at $off"
 		fi
@@ -60,7 +62,7 @@ for m in $macs; do
 		Corrupted?MAC* | *message?authentication?code?incorrect*)
 				emac=`expr $emac + 1`; skip=0;;
 		padding*)	epad=`expr $epad + 1`; skip=0;;
-		*Timeout,?server*)
+		*Timeout,?server* | *Connection?to?*?timed?out*)
 				etmo=`expr $etmo + 1`; skip=0;;
 		*)		fail "unexpected error mac $m at $off: $out";;
 		esac

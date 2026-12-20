@@ -210,11 +210,14 @@
 #endif /* __NR_futex || __NR_futex_time64 */
 
 #if defined(__NR_mmap) || defined(__NR_mmap2)
-# ifdef MAP_FIXED_NOREPLACE
-#  define SC_MMAP_FLAGS MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED|MAP_FIXED_NOREPLACE
-# else
-#  define SC_MMAP_FLAGS MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED
-# endif /* MAP_FIXED_NOREPLACE */
+# ifndef MAP_FIXED_NOREPLACE
+#  define MAP_FIXED_NOREPLACE 0
+# endif
+# ifndef MAP_NORESERVE
+#  define MAP_NORESERVE 0
+# endif
+# define SC_MMAP_FLAGS (MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED| \
+	MAP_FIXED_NOREPLACE|MAP_NORESERVE)
 /*
  * Use this for both __NR_mmap and __NR_mmap2 variants.
  * Only anonymous mappings are needed; requiring MAP_ANONYMOUS prevents

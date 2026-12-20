@@ -1,4 +1,4 @@
-/* $OpenBSD: auth2-chall.c,v 1.62 2026/11/10 23:19:56 djm Exp $ */
+/* $OpenBSD: auth2-chall.c,v 1.64 2026/12/12 10:14:48 djm Exp $ */
 /*
  * Copyright (c) 2001 Markus Friedl.  All rights reserved.
  * Copyright (c) 2001 Per Allansson.  All rights reserved.
@@ -128,7 +128,7 @@ kbdint_alloc(const char *devs)
 	} else {
 		kbdintctxt->devices = xstrdup(devs);
 	}
-	debug("kbdint_alloc: devices '%s'", kbdintctxt->devices);
+	debug_f("devices '%s'", kbdintctxt->devices);
 	kbdintctxt->ctxt = NULL;
 	kbdintctxt->device = NULL;
 	kbdintctxt->nreq = 0;
@@ -237,17 +237,17 @@ auth2_challenge_start(struct ssh *ssh)
 	Authctxt *authctxt = ssh->authctxt;
 	KbdintAuthctxt *kbdintctxt = authctxt->kbdintctxt;
 
-	debug2("auth2_challenge_start: devices %s",
-	    kbdintctxt->devices ?  kbdintctxt->devices : "<empty>");
+	debug2_f("devices %s", kbdintctxt->devices ?
+	    kbdintctxt->devices : "<empty>");
 
 	if (kbdint_next_device(authctxt, kbdintctxt) == 0) {
 		auth2_challenge_stop(ssh);
 		return 0;
 	}
-	debug("auth2_challenge_start: trying authentication method '%s'",
-	    kbdintctxt->device->name);
+	debug_f("trying authentication method '%s'", kbdintctxt->device->name);
 
-	if ((kbdintctxt->ctxt = kbdintctxt->device->init_ctx(authctxt)) == NULL) {
+	kbdintctxt->ctxt = kbdintctxt->device->init_ctx(authctxt);
+	if (kbdintctxt->ctxt == NULL) {
 		auth2_challenge_stop(ssh);
 		return 0;
 	}
@@ -286,8 +286,7 @@ send_userauth_info_request(struct ssh *ssh)
 		    (r = sshpkt_put_u8(ssh, echo_on[i])) != 0)
 			fatal_fr(r, "assemble packet");
 	}
-	if ((r = sshpkt_send(ssh)) != 0 ||
-	    (r = ssh_packet_write_wait(ssh)) != 0)
+	if ((r = sshpkt_send(ssh)) != 0)
 		fatal_fr(r, "send packet");
 
 	for (i = 0; i < kbdintctxt->nreq; i++)
@@ -329,7 +328,8 @@ input_userauth_info_response(int type, uint32_t seq, struct ssh *ssh)
 	if (nresp > 0) {
 		response = xcalloc(nresp, sizeof(char *));
 		for (i = 0; i < nresp; i++) {
-			if ((r = sshpkt_get_cstring(ssh, &response[i], NULL)) != 0)
+			if ((r = sshpkt_get_cstring(ssh,
+			    &response[i], NULL)) != 0)
 				fatal_fr(r, "parse response");
 		}
 	}
@@ -371,7 +371,6 @@ input_userauth_info_response(int type, uint32_t seq, struct ssh *ssh)
 
 	if (!authenticated)
 		auth_failure_delay(authctxt, tstart);
-	userauth_finish(ssh, authenticated, "keyboard-interactive",
-	    devicename);
+	userauth_finish(ssh, authenticated, "keyboard-interactive", devicename);
 	return 0;
 }

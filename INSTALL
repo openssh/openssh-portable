@@ -96,6 +96,11 @@ LDNS is a DNS BSD-licensed resolver library which supports DNSSEC.
 
 http://nlnetlabs.nl/projects/ldns/
 
+When LDNS is enabled, OpenSSH fully trusts the library's decision on
+whether a reply was authenticated by DNSSEC via the 'AD' flag. Use of
+an untrusted resolver, or a resolver across an untrusted network can
+result in host impersonation if VerifyHostkeyDNS is enabled.
+
 Autoconf:
 
 If you modify configure.ac or configure doesn't exist (eg if you checked

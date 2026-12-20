@@ -1,4 +1,4 @@
-#	$OpenBSD: sshsig.sh,v 1.18 2026/11/25 08:49:18 djm Exp $
+#	$OpenBSD: sshsig.sh,v 1.23 2026/12/15 08:44:32 djm Exp $
 #	Placed in the Public Domain.
 
 tid="sshsig"
@@ -410,6 +410,21 @@ for t in $SIGNKEYS; do
 		< $DATA >/dev/null 2>&1 || \
 		fail "failed signature for $t cert using wildcard principal"
 
+	# CA with negated principal; must take precedence over the wildcard
+	trace "$tid: key type $t find-principals cert negated principal"
+	(printf "!$sig_principal,*@example.com cert-authority " ;
+	 cat $CA_PUB) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y find-principals -s $sigfile \
+		-Overify-time=19850101 \
+		-f $OBJ/allowed_signers >/dev/null 2>&1 && \
+		fail "find-principals for $t cert returned negated principal"
+	trace "$tid: key type $t verify cert negated principal"
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		-Overify-time=19850101 \
+		< $DATA >/dev/null 2>&1 && \
+		fail "accepted signature for $t cert with negated principal"
+
 	# signing key listed as cert-authority
 	trace "$tid: key type $t verify signing key listed as CA"
 	(printf "$sig_principal cert-authority " ;
@@ -550,6 +565,198 @@ for t in $SIGNKEYS; do
 	rm -f $OBJ/sigcrit $OBJ/sigcrit.pub $OBJ/sigcrit-cert.pub
 
 done
+
+# Signatures from FIDO keys can require user presence via allowed_signers.
+for t in $SSH_KEYTYPES ; do
+	case "$t" in
+		sk-*) ;;
+		*) continue ;;
+	esac
+	verbose "$tid: check touch-required for $t"
+	notouch=$OBJ/sshsig-notouch
+	sigfile=${OBJ}/sshsig-notouch-${t}.sig
+	touched_sig=${OBJ}/sshsig-${t}.sig
+	touched_cert_sig=${OBJ}/sshsig-${t}-cert.sig
+	rm -f $notouch $notouch.pub $notouch-cert.pub
+	${SSHKEYGEN} -q -t $t -f $notouch -N '' -O no-touch-required \
+		|| fatal "couldn't generate key"
+	${SSHKEYGEN} -vvv -Y sign -f $notouch -n $sig_namespace \
+		< $DATA > $sigfile 2>/dev/null || \
+		fail "sign using no-touch-required $t failed"
+
+	trace "$tid: key type $t verify no-touch signature (default)"
+	(printf "$sig_principal " ; cat $notouch.pub) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed signature for $t key without user presence"
+
+	trace "$tid: key type $t verify no-touch signature, touch-required"
+	(printf "$sig_principal touch-required " ;
+	 cat $notouch.pub) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 && \
+		fail "accepted signature for $t key with touch-required"
+
+	trace "$tid: key type $t verify no-touch signature, no-touch-required"
+	(printf "$sig_principal no-touch-required " ;
+	 cat $notouch.pub) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed signature for $t key with no-touch-required"
+
+	trace "$tid: key type $t verify touched signature, touch-required"
+	(printf "$sig_principal touch-required " ;
+	 cat $OBJ/${t}.pub) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $touched_sig -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed touched signature for $t key with touch-required"
+
+	# Same, but for a certificate accepted via a CA.
+	${SSHKEYGEN} -q -s $CA_PRIV -z $$ \
+	    -I "regress signature key for $USER" \
+	    -n $sig_principal $notouch || \
+		fatal "couldn't sign ${t}"
+	${SSHKEYGEN} -vvv -Y sign -f $notouch-cert.pub -n $sig_namespace \
+		< $DATA > $sigfile 2>/dev/null || \
+		fail "sign using no-touch-required $t cert failed"
+
+	trace "$tid: key type $t verify no-touch cert signature (default)"
+	(printf "$sig_principal cert-authority " ;
+	 cat $CA_PUB) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed signature for $t cert without user presence"
+
+	trace "$tid: key type $t verify no-touch cert signature, touch-required"
+	(printf "$sig_principal cert-authority,touch-required " ;
+	 cat $CA_PUB) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 && \
+		fail "accepted signature for $t cert with touch-required"
+
+	trace "$tid: key type $t verify no-touch cert signature, no-touch-required"
+	(printf "$sig_principal cert-authority,no-touch-required " ;
+	 cat $CA_PUB) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed signature for $t cert with no-touch-required"
+
+	trace "$tid: key type $t verify touched cert signature, touch-required"
+	(printf "$sig_principal cert-authority,touch-required " ;
+	 cat $CA_PUB) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $touched_cert_sig -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		-Overify-time=19850101 \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed touched signature for $t cert with touch-required"
+	rm -f $notouch $notouch.pub $notouch-cert.pub
+done
+
+# Signatures from FIDO keys can require user verification via allowed_signers.
+askpass=$OBJ/sshsig-askpass
+cat > $askpass << 'EOF'
+#!/bin/sh
+echo 1234
+EOF
+chmod 0700 $askpass
+
+for t in $SSH_KEYTYPES ; do
+	case "$t" in
+		sk-*) ;;
+		*) continue ;;
+	esac
+	verbose "$tid: check verify-required for $t"
+	sigfile=$OBJ/sshsig-${t}.sig
+	sigfile_cert=$OBJ/sshsig-${t}-cert.sig
+
+	# Non-verify-required key must fail when verify-required is set.
+	trace "$tid: key type $t verify non-UV signature with verify-required"
+	(printf "$sig_principal verify-required " ;
+	 cat $OBJ/${t}.pub) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 && \
+		fail "accepted non-UV signature for $t key with verify-required"
+
+	trace "$tid: key type $t verify non-UV signature with no-verify-required"
+	(printf "$sig_principal no-verify-required " ;
+	 cat $OBJ/${t}.pub) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed non-UV signature for $t key with no-verify-required"
+
+	trace "$tid: key type $t verify non-UV cert signature with verify-required"
+	(printf "$sig_principal cert-authority,verify-required " ;
+	 cat $CA_PUB) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile_cert -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 && \
+		fail "accepted non-UV cert signature for $t with verify-required"
+
+	# Key enrolled with -O verify-required produces UV signatures.
+	verify=$OBJ/sshsig-verify
+	sigfile_uv=$OBJ/sshsig-verify-${t}.sig
+	rm -f $verify $verify.pub $verify-cert.pub
+	${SSHKEYGEN} -q -t $t -f $verify -N '' -O verify-required \
+		|| fatal "couldn't generate verify-required key"
+	env SSH_ASKPASS=$askpass SSH_ASKPASS_REQUIRE=force \
+		${SSHKEYGEN} -vvv -Y sign -f $verify -n $sig_namespace \
+		< $DATA > $sigfile_uv 2>/dev/null || \
+		fail "sign using verify-required $t failed"
+
+	trace "$tid: key type $t verify UV signature with verify-required"
+	(printf "$sig_principal verify-required " ;
+	 cat $verify.pub) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile_uv -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed UV signature for $t key with verify-required"
+
+	# Same, with a CA certificate carrying -O verify-required.
+	${SSHKEYGEN} -q -s $CA_PRIV -z $$ \
+		-I "regress signature key for $USER" -O verify-required \
+		-n $sig_principal $verify || \
+		fatal "couldn't sign ${t} with verify-required"
+	env SSH_ASKPASS=$askpass SSH_ASKPASS_REQUIRE=force \
+		${SSHKEYGEN} -vvv -Y sign -f $verify-cert.pub -n $sig_namespace \
+		< $DATA > $sigfile_uv 2>/dev/null || \
+		fail "sign using verify-required $t cert failed"
+
+	trace "$tid: key type $t verify UV cert signature with verify-required"
+	(printf "$sig_principal cert-authority,verify-required " ;
+	 cat $CA_PUB) > $OBJ/allowed_signers
+	${SSHKEYGEN} -vvv -Y verify -s $sigfile_uv -n $sig_namespace \
+		-I $sig_principal -f $OBJ/allowed_signers \
+		< $DATA >/dev/null 2>&1 || \
+		fail "failed UV cert signature for $t with verify-required"
+	rm -f $verify $verify.pub $verify-cert.pub
+done
+rm -f $askpass
+
+# Certificate principals are matched against allowed_signers as a whole, so
+# find-principals must not report one that would read as several names.
+verbose "$tid: find-principals cert principal with newline"
+nl_principal="other-$$@example.org
+$sig_principal"
+${SSHKEYGEN} -q -s $CA_PRIV -z $$ -I "regress newline principal" \
+    -n "$nl_principal" $OBJ/wrong-key || \
+	fatal "couldn't sign wrong-key"
+${SSHKEYGEN} -q -Y sign -f $OBJ/wrong-key-cert.pub -n $sig_namespace \
+	< $DATA > $OBJ/sshsig-wrong-key-cert.sig 2>/dev/null || \
+	fail "sign using cert with newline in principal failed"
+(printf "*@example.com cert-authority " ;
+ cat $CA_PUB) > $OBJ/allowed_signers
+${SSHKEYGEN} -vvv -Y find-principals -s $OBJ/sshsig-wrong-key-cert.sig \
+	-f $OBJ/allowed_signers >/dev/null 2>&1 && \
+	fail "find-principals accepted cert principal containing newline"
 
 # Test key independant match-principals
 (

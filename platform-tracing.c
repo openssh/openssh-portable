@@ -29,12 +29,22 @@
 #ifdef HAVE_PRIV_H
 #include <priv.h> /* For setpflags() and __PROC_PROTECT  */
 #endif
+#ifdef HAVE_SYS_VFS_H
+#include <sys/vfs.h>	/* For fstatfs() */
+#endif
+#ifdef HAVE_LINUX_MAGIC_H
+#include <linux/magic.h> /* For PROC_SUPER_MAGIC */
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
 #include "log.h"
+
+#if defined(LINUX_NO_PROCFS) && !defined(PROC_SUPER_MAGIC)
+# define PROC_SUPER_MAGIC	0x9fa0	/* from linux/magic.h */
+#endif
 
 void
 platform_disable_tracing(int strict)
@@ -72,5 +82,32 @@ platform_disable_tracing(int strict)
 	/* Mac OS X */
 	if (ptrace(PT_DENY_ATTACH, 0, 0, 0) == -1 && strict)
 		fatal("unable to set PT_DENY_ATTACH: %s", strerror(errno));
+#endif
+}
+
+/*
+ * procfs allows additional cross-process shananigans, this allows us to
+ * detect it so it can be denied by default in sftp-server.
+ */
+int
+platform_fd_is_procfs(int fd)
+{
+#if defined(LINUX_NO_PROCFS) && defined(HAVE_FSTATFS)
+	struct statfs sfs;
+	int r;
+
+	if (fd < 0)
+		return 0;
+	while ((r = fstatfs(fd, &sfs)) != 0) {
+		if (errno != EINTR)
+			break;
+	}
+	if (r == -1) {
+		debug_f("fstatfs: %s", strerror(errno));
+		return 0;
+	}
+	return sfs.f_type == PROC_SUPER_MAGIC;
+#else
+	return 0;
 #endif
 }

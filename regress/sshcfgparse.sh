@@ -1,4 +1,4 @@
-#	$OpenBSD: sshcfgparse.sh,v 1.12 2026/10/30 08:12:58 djm Exp $
+#	$OpenBSD: sshcfgparse.sh,v 1.14 2026/12/15 11:45:12 djm Exp $
 #	Placed in the Public Domain.
 
 tid="ssh config parse"
@@ -89,6 +89,18 @@ f=`${SSH} -GF none -oforwardagent=yes host | awk '/^forwardagent /{print$2}'`
 expect_result_present "$f" "yes"
 f=`${SSH} -GF none '-oforwardagent=SSH_AUTH_SOCK.forward' host | awk '/^forwardagent /{print$2}'`
 expect_result_present "$f" "SSH_AUTH_SOCK.forward"
+# First obtained value wins, whether it is a flag or a path.
+for first in yes no SSH_AUTH_SOCK.first ; do
+	for second in yes no SSH_AUTH_SOCK.second ; do
+		f=`${SSH} -GF none -oforwardagent=$first \
+		    -oforwardagent=$second host | \
+		    awk '/^forwardagent /{print$2}'`
+		expect_result_present "$f" "$first"
+	done
+done
+f=`${SSH} -GF none -A -oforwardagent=SSH_AUTH_SOCK.forward host | \
+    awk '/^forwardagent /{print$2}'`
+expect_result_present "$f" "yes"
 
 verbose "command line override"
 cat >$OBJ/ssh_config.0 <<EOD
@@ -116,6 +128,18 @@ Host *
 EOD
 f=`${SSH} -GF $OBJ/ssh_config.0 host true | awk '/^stdinnull /{print$2}'`
 expect_result_present "$f" "yes"
+
+verbose "overlong forwarding specification is not truncated"
+longhost="a"
+while [ ${#longhost} -lt 250 ]; do
+	longhost="${longhost}a"
+done
+cat >$OBJ/ssh_config.0 <<EOD
+Host *
+    LocalForward 127.0.0.1:1234 ${longhost}:2222
+EOD
+f=`${SSH} -GF $OBJ/ssh_config.0 host | awk '/^localforward /{print$3}'`
+test "$f" = "[${longhost}]:2222" || fail "unexpected localforward $f"
 
 # cleanup
 rm -f $OBJ/ssh_config.[012]

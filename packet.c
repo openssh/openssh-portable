@@ -1,4 +1,4 @@
-/* $OpenBSD: packet.c,v 1.351 2026/11/25 06:57:05 djm Exp $ */
+/* $OpenBSD: packet.c,v 1.360 2026/12/19 08:57:56 markus Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -98,6 +98,18 @@
 #endif
 
 #define PACKET_MAX_SIZE (256 * 1024)
+
+/*
+ * Limits on the packets that may be queued for sending until a key exchange
+ * completes. The queue is flushed to the output buffer in one go, so there
+ * is no point in holding more data than could fit there.
+ */
+#define PACKET_MAX_QUEUED	(64 * 1024)
+#define PACKET_MAX_QUEUED_BYTES	SSHBUF_SIZE_MAX
+
+/* Channels will keep enqueuing data until these thresholds are hit */
+#define PACKET_QUEUED_FULL	((3 * PACKET_MAX_QUEUED) / 4)
+#define PACKET_QUEUED_BYTES	((3 * PACKET_MAX_QUEUED_BYTES) / 4)
 
 struct packet_state {
 	uint32_t seqnr;
@@ -229,6 +241,9 @@ struct session_state {
 	/* Set to permanently poison this connection instance */
 	int poisoned;
 
+	/* ratelimiting of invalid packet logs to avoid logspam */
+	struct log_ratelimit_ctx log_ratelimit;
+
 	/* Number of packets of unsupported type recevied in preauth */
 	int nunimpl_packets;
 
@@ -236,7 +251,10 @@ struct session_state {
 	ssh_packet_hook_fn *hook_in;
 	void *hook_in_ctx;
 
+	/* Packets held by ssh_packet_send2() until key exchange completes */
 	TAILQ_HEAD(, packet) outgoing;
+	u_int outgoing_npackets;
+	size_t outgoing_nbytes;
 };
 
 struct ssh *
@@ -269,6 +287,7 @@ ssh_alloc_session_state(void)
 	 * we've done the initial key exchange.
 	 */
 	state->rekeying = 1;
+	log_ratelimit_init(&state->log_ratelimit, 8, 60, 30, 2*60);
 	ssh->state = state;
 	return ssh;
  fail:
@@ -299,6 +318,16 @@ ssh_packet_is_rekeying(struct ssh *ssh)
 {
 	return ssh->state->rekeying ||
 	    (ssh->kex != NULL && ssh->kex->done == 0);
+}
+
+/* Returns nonzero if a packet can be enqueued at this time */
+int
+ssh_packet_can_enqueue(struct ssh *ssh)
+{
+	if (ssh == NULL || ssh->state == NULL || !ssh_packet_is_rekeying(ssh))
+		return 1;
+	return ssh->state->outgoing_npackets < PACKET_QUEUED_FULL &&
+	    ssh->state->outgoing_nbytes < PACKET_QUEUED_BYTES;
 }
 
 /*
@@ -566,8 +595,9 @@ ssh_remote_hostname(struct ssh *ssh)
 	struct sockaddr_storage from;
 	socklen_t fromlen;
 	struct addrinfo hints, *ai, *aitop;
-	char name[NI_MAXHOST], ntop2[NI_MAXHOST];
+	char name[NI_MAXHOST], ntop2[NI_MAXHOST], *fqdn;
 	const char *ntop = ssh_remote_ipaddr(ssh);
+	int r;
 
 	/* Get IP address of client. */
 	fromlen = sizeof(from);
@@ -620,7 +650,24 @@ ssh_remote_hostname(struct ssh *ssh)
 	memset(&hints, 0, sizeof(hints));
 	hints.ai_family = from.ss_family;
 	hints.ai_socktype = SOCK_STREAM;
-	if (getaddrinfo(name, NULL, &hints, &aitop) != 0) {
+	hints.ai_flags = AI_CANONNAME;
+	r = getaddrinfo(name, NULL, &hints, &aitop);
+	/*
+	 * The name is fully-qualified, but the resolver may have applied
+	 * its search list to it and returned the addresses of another
+	 * name, e.g. "name.example.com". Unless the name it found is the
+	 * one we asked for, repeat the lookup with the name anchored at
+	 * the root so that only the name itself can answer.
+	 */
+	if (r == 0 && (aitop->ai_canonname == NULL ||
+	    strcasecmp(aitop->ai_canonname, name) != 0)) {
+		freeaddrinfo(aitop);
+		xasprintf(&fqdn, "%s.", name);
+		hints.ai_flags = 0;
+		r = getaddrinfo(fqdn, NULL, &hints, &aitop);
+		free(fqdn);
+	}
+	if (r != 0) {
 		logit("reverse mapping checking getaddrinfo for %.700s "
 		    "[%s] failed.", name, ntop);
 		return xstrdup(ntop);
@@ -1009,6 +1056,8 @@ ssh_set_newkeys(struct ssh *ssh, int mode)
 		hard_max_blocks = &state->hard_max_blocks_in;
 		max_blocks = &state->max_blocks_in;
 	}
+	if (ssh->kex == NULL || ssh->kex->newkeys[mode] == NULL)
+		return SSH_ERR_INTERNAL_ERROR;
 	if (state->newkeys[mode] != NULL) {
 		debug_f("rekeying %s, input %llu bytes %llu blocks, "
 		    "output %llu bytes %llu blocks", dir,
@@ -1022,8 +1071,7 @@ ssh_set_newkeys(struct ssh *ssh, int mode)
 	/* note that both bytes and the seqnr are not reset */
 	ps->packets = ps->blocks = 0;
 	/* move newkeys from kex to state */
-	if ((state->newkeys[mode] = ssh->kex->newkeys[mode]) == NULL)
-		return SSH_ERR_INTERNAL_ERROR;
+	state->newkeys[mode] = ssh->kex->newkeys[mode];
 	ssh->kex->newkeys[mode] = NULL;
 	enc  = &state->newkeys[mode]->enc;
 	mac  = &state->newkeys[mode]->mac;
@@ -1321,10 +1369,10 @@ ssh_packet_send2_wrapped(struct ssh *ssh)
 		/* clear padding */
 		explicit_bzero(cp, padlen);
 	}
-	/* sizeof (packet_len + pad_len + payload + padding) */
 	len = sshbuf_len(state->outgoing_packet);
 	cp = sshbuf_mutable_ptr(state->outgoing_packet);
-	if (cp == NULL) {
+	/* packet_len(4) + pad_len(1) + payload(min 1) + padding (min 4) */
+	if (cp == NULL || len < 10) {
 		r = SSH_ERR_INTERNAL_ERROR;
 		goto out;
 	}
@@ -1435,12 +1483,25 @@ ssh_packet_send2(struct ssh *ssh)
 		if (need_rekey)
 			debug3_f("rekex triggered");
 		debug("enqueue packet: %u", type);
+		/*
+		 * The queue only drains once the peer has completed the key
+		 * exchange. Don't let a peer that stalls it exhaust our memory.
+		 */
+		if (state->outgoing_npackets >= PACKET_MAX_QUEUED ||
+		    sshbuf_len(state->outgoing_packet) >
+		    PACKET_MAX_QUEUED_BYTES - state->outgoing_nbytes) {
+			error("too many packets queued while waiting for "
+			    "peer to complete key exchange");
+			return SSH_ERR_NO_BUFFER_SPACE;
+		}
 		p = calloc(1, sizeof(*p));
 		if (p == NULL)
 			return SSH_ERR_ALLOC_FAIL;
 		p->type = type;
 		p->payload = state->outgoing_packet;
 		TAILQ_INSERT_TAIL(&state->outgoing, p, next);
+		state->outgoing_npackets++;
+		state->outgoing_nbytes += sshbuf_len(p->payload);
 		state->outgoing_packet = sshbuf_new();
 		if (state->outgoing_packet == NULL)
 			return SSH_ERR_ALLOC_FAIL;
@@ -1482,6 +1543,8 @@ ssh_packet_send2(struct ssh *ssh)
 			sshbuf_free(state->outgoing_packet);
 			state->outgoing_packet = p->payload;
 			TAILQ_REMOVE(&state->outgoing, p, next);
+			state->outgoing_npackets--;
+			state->outgoing_nbytes -= sshbuf_len(p->payload);
 			memset(p, 0, sizeof(*p));
 			free(p);
 			if ((r = ssh_packet_send2_wrapped(ssh)) != 0)
@@ -1695,7 +1758,7 @@ ssh_packet_read_poll2(struct ssh *ssh, u_char *typep, uint32_t *seqnr_p)
 		    &cp)) != 0)
 			goto out;
 		if ((r = cipher_crypt(state->receive_context,
-		    state->p_send.seqnr, cp, sshbuf_ptr(state->input),
+		    state->p_read.seqnr, cp, sshbuf_ptr(state->input),
 		    block_size, 0, 0)) != 0)
 			goto out;
 		state->packlen = PEEK_U32(sshbuf_ptr(state->incoming_packet));
@@ -2068,6 +2131,33 @@ ssh_packet_send_debug(struct ssh *ssh, const char *fmt,...)
 	    (r = sshpkt_send(ssh)) != 0 ||
 	    (r = ssh_packet_write_wait(ssh)) != 0)
 		sshpkt_fatal(ssh, r, "send DEBUG");
+}
+
+/*
+ * Rate-limited packet-layer logging for invalid or refused peer messages
+ * that leave the connection open. Drops level to DEBUG1 once the
+ * threshold is exceeded.
+ */
+void
+ssh_packet_noisylog(struct ssh *ssh, const char *file, const char *func, int line,
+    int showfunc, LogLevel level, const char *suffix, const char *fmt, ...)
+{
+	struct session_state *state = ssh != NULL ? ssh->state : NULL;
+	va_list args;
+	u_int ndropped = 0;
+
+	if (state != NULL && level < SYSLOG_LEVEL_DEBUG1) {
+		if (log_ratelimit(&state->log_ratelimit, time(NULL),
+		    NULL, &ndropped))
+			level = SYSLOG_LEVEL_DEBUG1;
+		if (ndropped != 0) {
+			logit("invalid packet logging rate-limited: "
+			    "additional %u messages not logged", ndropped);
+		}
+	}
+	va_start(args, fmt);
+	sshlogv(file, func, line, showfunc, level, suffix, fmt, args);
+	va_end(args);
 }
 
 void
@@ -3007,9 +3097,14 @@ sshpkt_protocol_error(struct ssh *ssh, const char *fmt,...)
 	if (ssh->state == NULL)
 		cleanup_exit(255); /* Can't poison? then exit */
 
-	if ((r = sshpkt_disconnect(ssh, "%s", buf)) != 0 ||
-	    (r = ssh_packet_write_wait(ssh)) != 0)
+	if ((r = sshpkt_disconnect(ssh, "%s", buf)) != 0) {
+		ssh->state->poisoned = 1;
 		return r;
+	}
+	if ((r = ssh_packet_write_wait(ssh)) != 0) {
+		ssh->state->poisoned = 1;
+		return r;
+	}
 	ssh->state->poisoned = 1;
 	return SSH_ERR_PROTOCOL_ERROR;
 }

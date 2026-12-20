@@ -1,4 +1,4 @@
-/* $OpenBSD: krl.c,v 1.68 2026/11/09 05:37:58 djm Exp $ */
+/* $OpenBSD: krl.c,v 1.69 2026/12/13 03:58:15 djm Exp $ */
 /*
  * Copyright (c) 2012 Damien Miller <djm@mindrot.org>
  *
@@ -1407,11 +1407,14 @@ krl_dump(struct ssh_krl *krl, FILE *f)
 		    SSH_FP_DEFAULT)) == NULL) {
 			ret = SSH_ERR_INVALID_FORMAT;
 			error("sshkey_fingerprint failed");
+			sshkey_free(key);
+			key = NULL;
 			continue;
 		}
 		fprintf(f, "hash: %s # %s\n", fp, sshkey_ssh_name(key));
 		free(fp);
-		free(key);
+		sshkey_free(key);
+		key = NULL;
 	}
 	RB_FOREACH(rb, revoked_blob_tree, &krl->revoked_sha256s) {
 		fp = tohex(rb->blob, rb->len);

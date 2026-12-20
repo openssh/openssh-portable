@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keysign.c,v 1.81 2026/06/14 03:59:34 djm Exp $ */
+/* $OpenBSD: ssh-keysign.c,v 1.84 2026/12/12 08:07:42 djm Exp $ */
 /*
  * Copyright (c) 2002 Markus Friedl.  All rights reserved.
  *
@@ -175,15 +175,20 @@ valid_request(struct passwd *pw, char *host, struct sshkey **ret, char **pkalgp,
 int
 main(int argc, char **argv)
 {
+	extern char **environ;
+	static char *emptyenv[] = { NULL };
 	struct sshbuf *b;
 	Options options;
-#define NUM_KEYTYPES 5
+#define NUM_KEYTYPES 6
 	struct sshkey *keys[NUM_KEYTYPES], *key = NULL;
 	struct passwd *pw;
 	int r, key_fd[NUM_KEYTYPES], i, found, version = 2, fd;
 	u_char *signature, *data, rver;
 	char *host, *fp, *pkalg;
 	size_t slen, dlen;
+
+	/* Ignore resolver settings inherited from the caller. */
+	environ = emptyenv;
 
 	/* Ensure that stdin and stdout are connected */
 	if ((fd = open(_PATH_DEVNULL, O_RDWR)) < 2)
@@ -204,6 +209,7 @@ main(int argc, char **argv)
 	key_fd[i++] = open(_PATH_HOST_ED25519_KEY_FILE, O_RDONLY);
 	key_fd[i++] = open(_PATH_HOST_RSA_KEY_FILE, O_RDONLY);
 	key_fd[i++] = open(_PATH_HOST_MLDSA44_ED25519_KEY_FILE, O_RDONLY);
+	key_fd[i++] = open(_PATH_HOST_MLDSA87_P384_KEY_FILE, O_RDONLY);
 
 	if ((pw = getpwuid(getuid())) == NULL)
 		fatal("getpwuid failed");
@@ -246,7 +252,16 @@ main(int argc, char **argv)
 		close(key_fd[i]);
 		if (r != 0)
 			debug_r(r, "parse key %d", i);
-		else if (key != NULL) {
+		else if (key != NULL && sshkey_is_sk(key)) {
+			/*
+			 * Signing with a FIDO key would send its private
+			 * part to ssh-sk-helper, which runs as the invoking
+			 * user and is chosen by their $SSH_SK_HELPER.
+			 */
+			debug("key %d: FIDO host keys are not supported", i);
+			sshkey_free(key);
+			key = NULL;
+		} else if (key != NULL) {
 			keys[i] = key;
 			found = 1;
 		}

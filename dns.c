@@ -1,4 +1,4 @@
-/* $OpenBSD: dns.c,v 1.48 2026/03/03 09:57:25 dtucker Exp $ */
+/* $OpenBSD: dns.c,v 1.49 2026/12/01 11:05:14 djm Exp $ */
 
 /*
  * Copyright (c) 2003 Wesley Griffin. All rights reserved.
@@ -247,13 +247,18 @@ verify_host_key_dns(const char *hostname, struct sockaddr *address,
 		debug3_f("checking SSHFP type %d fptype %d", dnskey_algorithm,
 		    dnskey_digest_type);
 
-		/* Calculate host key fingerprint. */
+		/*
+		 * Calculate host key fingerprint. A host key type or digest
+		 * type without an SSHFP number can't match this record, but
+		 * that is not a lookup failure: skip the record instead of
+		 * discarding the RRset, so that the mismatch is reported.
+		 */
 		if (!dns_read_key(&hostkey_algorithm, &dnskey_digest_type,
 		    &hostkey_digest, &hostkey_digest_len, hostkey)) {
-			error("Error calculating key fingerprint.");
+			debug_f("can't fingerprint %s key for SSHFP type %d",
+			    sshkey_type(hostkey), dnskey_algorithm);
 			free(dnskey_digest);
-			freerrset(fingerprints);
-			return -1;
+			continue;
 		}
 
 		/* Check if the current key is the same as the given key */

@@ -1,4 +1,4 @@
-/* $OpenBSD: kex.c,v 1.199 2026/11/25 06:57:05 djm Exp $ */
+/* $OpenBSD: kex.c,v 1.203 2026/12/19 08:55:42 markus Exp $ */
 /*
  * Copyright (c) 2000, 2001 Markus Friedl.  All rights reserved.
  *
@@ -238,7 +238,7 @@ kex_protocol_error(int type, uint32_t seq, struct ssh *ssh)
 		return sshpkt_protocol_error(ssh, "strict KEX violation: "
 		    "unexpected packet type %u (seqnr %u)", type, seq);
 	}
-	error_f("type %u seq %u", type, seq);
+	sshpkt_noisylog_f(ssh, SYSLOG_LEVEL_ERROR, "type %u seq %u", type, seq);
 	if ((r = sshpkt_record_unimplemented(ssh, type, seq)) != 0 ||
 	    (r = sshpkt_start(ssh, SSH2_MSG_UNIMPLEMENTED)) != 0 ||
 	    (r = sshpkt_put_u32(ssh, seq)) != 0 ||
@@ -518,8 +518,8 @@ kex_input_ext_info(int type, uint32_t seq, struct ssh *ssh)
 	struct kex *kex = ssh->kex;
 	const int max_ext_info = kex->server ? 1 : 2;
 	uint32_t i, ninfo;
-	char *name;
-	u_char *val;
+	char *name = NULL;
+	u_char *val = NULL;
 	size_t vlen;
 	int r;
 
@@ -537,26 +537,29 @@ kex_input_ext_info(int type, uint32_t seq, struct ssh *ssh)
 		return dispatch_protocol_error(type, seq, ssh);
 	}
 	for (i = 0; i < ninfo; i++) {
-		if ((r = sshpkt_get_cstring(ssh, &name, NULL)) != 0)
-			return r;
-		if ((r = sshpkt_get_string(ssh, &val, &vlen)) != 0) {
-			free(name);
-			return r;
-		}
+		if ((r = sshpkt_get_cstring(ssh, &name, NULL)) != 0 ||
+		    (r = sshpkt_get_string(ssh, &val, &vlen)) != 0)
+			goto out;
 		debug3_f("extension %s", name);
 		if (kex->server) {
 			if ((r = kex_ext_info_server_parse(ssh, name,
 			    val, vlen)) != 0)
-				return r;
+				goto out;
 		} else {
 			if ((r = kex_ext_info_client_parse(ssh, name,
 			    val, vlen)) != 0)
-				return r;
+				goto out;
 		}
 		free(name);
 		free(val);
+		name = NULL;
+		val = NULL;
 	}
-	return sshpkt_get_end(ssh);
+	r = sshpkt_get_end(ssh);
+ out:
+	free(name);
+	free(val);
+	return r;
 }
 
 static int
@@ -1113,7 +1116,7 @@ derive_key(struct ssh *ssh, int id, u_int need, u_char *hash, u_int hashlen,
 	u_char *digest;
 	int r;
 
-	if ((mdsz = ssh_digest_bytes(kex->hash_alg)) == 0)
+	if ((mdsz = ssh_digest_bytes(kex->hash_alg)) == 0 || need == 0)
 		return SSH_ERR_INVALID_ARGUMENT;
 	if ((digest = calloc(1, ROUNDUP(need, mdsz))) == NULL) {
 		r = SSH_ERR_ALLOC_FAIL;
@@ -1186,6 +1189,12 @@ kex_derive_keys(struct ssh *ssh, u_char *hash, u_int hashlen,
 	} else if (sshbuf_len(kex->session_id) == 0) {
 		error_f("no session ID in rekex");
 		return SSH_ERR_INTERNAL_ERROR;
+	}
+	for (mode = 0; mode < MODE_MAX; mode++) {
+		if (kex->newkeys[mode] == NULL) {
+			error_f("no newkeys for mode %u", mode);
+			return SSH_ERR_INTERNAL_ERROR;
+		}
 	}
 	for (i = 0; i < NKEYS; i++) {
 		if ((r = derive_key(ssh, 'A'+i, kex->we_need, hash, hashlen,
@@ -1284,7 +1293,7 @@ kex_exchange_identification(struct ssh *ssh, int timeout_ms,
 	int remote_major, remote_minor, mismatch, oerrno = 0;
 	int have_timeout = timeout_ms > 0;
 	struct timespec now, remain, deadline;
-	size_t len, n;
+	size_t len, n, linelen;
 	int r, expect_nl;
 	u_char c;
 	struct sshbuf *our_version = ssh->kex->server ?
@@ -1347,14 +1356,20 @@ kex_exchange_identification(struct ssh *ssh, int timeout_ms,
 		}
 		sshbuf_reset(peer_version);
 		expect_nl = 0;
-		for (;;) {
+		for (linelen = 0;;) {
 			if (have_timeout) {
 				ptimeout_init(&remain);
 				ptimeout_deadline_monotime_tsp(&remain,
 				    &deadline);
 				timeout_ms = ptimeout_get_ms(&remain);
-				r = waitrfd(ssh_packet_get_connection_in(ssh),
-				    &timeout_ms, NULL);
+				if (timeout_ms <= 0) {
+					errno = ETIMEDOUT;
+					r = -1;
+				} else {
+					r = waitrfd(
+					    ssh_packet_get_connection_in(ssh),
+					    &timeout_ms, NULL);
+				}
 				if (r == -1 && errno == ETIMEDOUT) {
 					send_error(ssh, "Timed out waiting "
 					    "for SSH identification string.");
@@ -1382,12 +1397,17 @@ kex_exchange_identification(struct ssh *ssh, int timeout_ms,
 				r = SSH_ERR_SYSTEM_ERROR;
 				goto out;
 			}
+			if (c == '\n')
+				break;
+			/* Limit applies to all characters, inc. discarded CR */
+			if (++linelen > SSH_MAX_BANNER_LEN) {
+				verbose_f("banner line too long");
+				goto invalid;
+			}
 			if (c == '\r') {
 				expect_nl = 1;
 				continue;
 			}
-			if (c == '\n')
-				break;
 			if (c == '\0' || expect_nl) {
 				verbose_f("banner line contains invalid "
 				    "characters");
@@ -1397,10 +1417,6 @@ kex_exchange_identification(struct ssh *ssh, int timeout_ms,
 				oerrno = errno;
 				error_fr(r, "sshbuf_put");
 				goto out;
-			}
-			if (sshbuf_len(peer_version) > SSH_MAX_BANNER_LEN) {
-				verbose_f("banner line too long");
-				goto invalid;
 			}
 		}
 		/* Is this an actual protocol banner? */

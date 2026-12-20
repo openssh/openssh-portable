@@ -1,4 +1,4 @@
-/* $OpenBSD: sftp-client.c,v 1.189 2026/10/30 08:53:23 djm Exp $ */
+/* $OpenBSD: sftp-client.c,v 1.197 2026/12/18 09:39:27 djm Exp $ */
 /*
  * Copyright (c) 2001-2004 Damien Miller <djm@openbsd.org>
  *
@@ -55,6 +55,13 @@
 
 extern volatile sig_atomic_t interrupted;
 extern int showprogress;
+
+/*
+ * Maximum memory to spend on directory entries received from the server.
+ * Counted across all listings held at one time, as recursive transfers and
+ * multi-level globs hold one for each directory level.
+ */
+#define MAX_DIRENT_MEM (256 * 1024 * 1024)
 
 /* Default size of buffer for up/download (fix sftp.1 scp.1 if changed) */
 #define DEFAULT_COPY_BUFLEN	32768
@@ -684,13 +691,23 @@ sftp_close(struct sftp_conn *conn, const u_char *handle, u_int handle_len)
 }
 
 
+/* Memory charged for the directory entries currently held */
+static size_t dirent_mem;
+
+static size_t
+dirent_size(const char *filename, const char *longname)
+{
+	return sizeof(SFTP_DIRENT *) + sizeof(SFTP_DIRENT) +
+	    strlen(filename) + 1 + strlen(longname) + 1;
+}
+
 static int
 sftp_lsreaddir(struct sftp_conn *conn, const char *path, int print_flag,
     SFTP_DIRENT ***dir)
 {
 	struct sshbuf *msg;
 	u_int count, id, i, expected_id, ents = 0;
-	size_t handle_len;
+	size_t handle_len, len;
 	u_char type, *handle;
 	int status = SSH2_FX_FAILURE;
 	int r;
@@ -796,6 +813,15 @@ sftp_lsreaddir(struct sftp_conn *conn, const char *path, int print_flag,
 				error("Server sent suspect path \"%s\" "
 				    "during readdir of \"%s\"", filename, path);
 			} else if (dir) {
+				len = dirent_size(filename, longname);
+				if (len > MAX_DIRENT_MEM - dirent_mem) {
+					error("Too many directory entries "
+					    "reading \"%s\"", path);
+					free(filename);
+					free(longname);
+					goto out;
+				}
+				dirent_mem += len;
 				*dir = xreallocarray(*dir, ents + 2, sizeof(**dir));
 				(*dir)[ents] = xcalloc(1, sizeof(***dir));
 				(*dir)[ents]->filename = xstrdup(filename);
@@ -841,6 +867,7 @@ void sftp_free_dirents(SFTP_DIRENT **s)
 	if (s == NULL)
 		return;
 	for (i = 0; s[i]; i++) {
+		dirent_mem -= dirent_size(s[i]->filename, s[i]->longname);
 		free(s[i]->filename);
 		free(s[i]->longname);
 		free(s[i]);
@@ -1645,8 +1672,10 @@ sftp_download(struct sftp_conn *conn, const char *remote_path,
 	/* Do not preserve set[ug]id here, as we do not preserve ownership */
 	if (a->flags & SSH2_FILEXFER_ATTR_PERMISSIONS)
 		mode = a->perm & 0777;
-	else
+	else {
+		/* NB: The user's umask will apply to this */
 		mode = 0666;
+	}
 
 	if ((a->flags & SSH2_FILEXFER_ATTR_PERMISSIONS) &&
 	    (!S_ISREG(a->perm))) {
@@ -1877,34 +1906,50 @@ sftp_download(struct sftp_conn *conn, const char *remote_path,
 			status = SSH2_FX_FAILURE;
 		else
 			status = SSH2_FX_OK;
-		/* Override umask and utimes if asked */
+		/*
+		 * Override umask and utimes if asked, but only with
+		 * attributes that the server actually sent.
+		 */
+		if (preserve_flag &&
+		    (a->flags & SSH2_FILEXFER_ATTR_PERMISSIONS) == 0) {
+			debug("download remote \"%s\": server "
+			    "did not send permissions", remote_path);
 #ifdef HAVE_FCHMOD
-		if (preserve_flag && fchmod(local_fd, mode) == -1)
+		} else if (preserve_flag && fchmod(local_fd, mode) == -1) {
 #else
-		if (preserve_flag && chmod(local_path, mode) == -1)
+		} else if (preserve_flag && chmod(local_path, mode) == -1) {
 #endif /* HAVE_FCHMOD */
 			error("local chmod \"%s\": %s", local_path,
 			    strerror(errno));
+			status = SSH2_FX_FAILURE;
+		}
 		if (preserve_flag &&
 		    (a->flags & SSH2_FILEXFER_ATTR_ACMODTIME)) {
 			struct timeval tv[2];
 			tv[0].tv_sec = a->atime;
 			tv[1].tv_sec = a->mtime;
 			tv[0].tv_usec = tv[1].tv_usec = 0;
-			if (utimes(local_path, tv) == -1)
+			if (utimes(local_path, tv) == -1) {
 				error("local set times \"%s\": %s",
 				    local_path, strerror(errno));
+				status = SSH2_FX_FAILURE;
+			}
 		}
 		if (resume_flag && !lmodified)
 			logit("File \"%s\" was not modified", local_path);
 		else if (fsync_flag) {
 			debug("syncing \"%s\"", local_path);
-			if (fsync(local_fd) == -1)
+			if (fsync(local_fd) == -1) {
 				error("local sync \"%s\": %s",
 				    local_path, strerror(errno));
+				status = SSH2_FX_FAILURE;
+			}
 		}
 	}
-	close(local_fd);
+	if (close(local_fd) == -1) {
+		error("close local \"%s\": %s", local_path, strerror(errno));
+		status = SSH2_FX_FAILURE;
+	}
 	sshbuf_free(msg);
 	free(handle);
 
@@ -1916,10 +1961,10 @@ download_dir_internal(struct sftp_conn *conn, const char *src, const char *dst,
     int depth, Attrib *dirattrib, int preserve_flag, int print_flag,
     int resume_flag, int fsync_flag, int follow_link_flag, int inplace_flag)
 {
-	int i, ret = 0;
+	int i, ret = 0, created = 0;
 	SFTP_DIRENT **dir_entries;
 	char *filename, *new_src = NULL, *new_dst = NULL;
-	mode_t mode = 0777, tmpmode = mode;
+	mode_t mask, mode = 0777, tmpmode = mode;
 	Attrib *a, ldirattrib, lsym;
 
 	if (depth >= MAX_DIR_DEPTH) {
@@ -1945,13 +1990,21 @@ download_dir_internal(struct sftp_conn *conn, const char *src, const char *dst,
 
 	if (dirattrib->flags & SSH2_FILEXFER_ATTR_PERMISSIONS) {
 		mode = dirattrib->perm & 01777;
+		if (!preserve_flag) {
+			/* Apply the umask, as the chmod(2) below would not */
+			mask = umask(0);
+			(void)umask(mask);
+			mode &= ~mask;
+		}
 		tmpmode = mode | (S_IWUSR|S_IXUSR);
 	} else {
 		debug("download remote \"%s\": server "
 		    "did not send permissions", dst);
 	}
 
-	if (mkdir(dst, tmpmode) == -1 && errno != EEXIST) {
+	if (mkdir(dst, tmpmode) == 0)
+		created = 1;
+	else if (errno != EEXIST) {
 		error("mkdir %s: %s", dst, strerror(errno));
 		return -1;
 	}
@@ -2023,7 +2076,9 @@ download_dir_internal(struct sftp_conn *conn, const char *src, const char *dst,
 			    "\"%s\"", dst);
 	}
 
-	if (mode != tmpmode && chmod(dst, mode) == -1)
+	/* Don't clobber the mode of an existing directory unless asked to */
+	if ((created || preserve_flag) && mode != tmpmode &&
+	    chmod(dst, mode) == -1)
 		error("local chmod directory \"%s\": %s", dst,
 		    strerror(errno));
 
@@ -2075,7 +2130,7 @@ sftp_upload(struct sftp_conn *conn, const char *local_path,
 
 	TAILQ_INIT(&acks);
 
-	if ((local_fd = open(local_path, O_RDONLY)) == -1) {
+	if ((local_fd = open(local_path, O_RDONLY|O_NONBLOCK)) == -1) {
 		error("open local \"%s\": %s", local_path, strerror(errno));
 		return(-1);
 	}
@@ -2089,6 +2144,7 @@ sftp_upload(struct sftp_conn *conn, const char *local_path,
 		close(local_fd);
 		return(-1);
 	}
+	unset_nonblock(local_fd);
 	stat_to_attrib(&sb, &a);
 
 	a.flags &= ~SSH2_FILEXFER_ATTR_SIZE;
@@ -2250,7 +2306,19 @@ sftp_upload(struct sftp_conn *conn, const char *local_path,
 		attrib_clear(&t);
 		t.flags = SSH2_FILEXFER_ATTR_SIZE;
 		t.size = highwater;
-		sftp_fsetstat(conn, handle, handle_len, &t);
+		/*
+		 * The truncation may legitimately fail, e.g. when the
+		 * destination is a device or the server refuses fsetstat.
+		 * This only matters if it leaves stale data from a previous,
+		 * longer file after the end of what was just written.
+		 */
+		if (sftp_fsetstat(conn, handle, handle_len, &t) != 0 &&
+		    (sftp_stat(conn, remote_path, 1, &c) != 0 ||
+		    (c.flags & SSH2_FILEXFER_ATTR_SIZE) == 0 ||
+		    c.size > highwater)) {
+			error("truncate remote \"%s\" failed", remote_path);
+			status = SSH2_FX_FAILURE;
+		}
 	}
 
 	if (close(local_fd) == -1) {
@@ -2259,8 +2327,9 @@ sftp_upload(struct sftp_conn *conn, const char *local_path,
 	}
 
 	/* Override umask and utimes if asked */
-	if (preserve_flag)
-		sftp_fsetstat(conn, handle, handle_len, &a);
+	if (preserve_flag &&
+	    sftp_fsetstat(conn, handle, handle_len, &a) != 0)
+		status = SSH2_FX_FAILURE;
 
 	if (fsync_flag)
 		(void)sftp_fsync(conn, handle, handle_len);
@@ -2285,6 +2354,29 @@ setstat_dir(struct sftp_conn *conn, const char *path, Attrib *a)
 	if ((conn->exts & SFTP_EXT_LSETSTAT) != 0)
 		return sftp_lsetstat(conn, path, a);
 	return sftp_setstat(conn, path, a);
+}
+
+/*
+ * Work out the final mode for a remote directory that we just created.
+ * The server's umask applied to the MKDIR, but will not apply to the
+ * SETSTAT that takes the temporary u+wx away again after the transfer,
+ * so restrict the requested mode to the bits the server actually granted.
+ */
+static u_int
+umask_dir_mode(struct sftp_conn *conn, const char *path, u_int mode)
+{
+	Attrib a;
+
+	/* With u+wx requested anyway, the mkdir mode stands; no SETSTAT */
+	if ((mode & (S_IWUSR|S_IXUSR)) == (S_IWUSR|S_IXUSR))
+		return mode;
+	if (sftp_lstat(conn, path, 1, &a) != 0 ||
+	    (a.flags & SSH2_FILEXFER_ATTR_PERMISSIONS) == 0 ||
+	    !S_ISDIR(a.perm)) {
+		debug_f("unable to determine mode of \"%s\"", path);
+		return mode & S_IRWXU;
+	}
+	return mode & a.perm;
 }
 
 static int
@@ -2333,9 +2425,11 @@ upload_dir_internal(struct sftp_conn *conn, const char *src, const char *dst,
 	 */
 	saved_perm = a.perm;
 	a.perm |= (S_IWUSR|S_IXUSR);
-	if (sftp_mkdir(conn, dst, &a, 0) == 0)
+	if (sftp_mkdir(conn, dst, &a, 0) == 0) {
 		created = 1;
-	else {
+		if (!preserve_flag)
+			saved_perm = umask_dir_mode(conn, dst, saved_perm);
+	} else {
 		if (sftp_stat(conn, dst, 0, &dirattrib) != 0)
 			return -1;
 		if (!S_ISDIR(dirattrib.perm)) {
@@ -2738,8 +2832,9 @@ sftp_crossload(struct sftp_conn *from, struct sftp_conn *to,
 			status = SSH2_FX_OK;
 		if (to_handle != NULL) {
 			/* Need to resend utimes after write */
-			if (preserve_flag)
-				sftp_fsetstat(to, to_handle, to_handle_len, a);
+			if (preserve_flag && sftp_fsetstat(to, to_handle,
+			    to_handle_len, a) != 0)
+				status = SSH2_FX_FAILURE;
 			sftp_close(to, to_handle, to_handle_len);
 		}
 	}
@@ -2802,9 +2897,11 @@ crossload_dir_internal(struct sftp_conn *from, struct sftp_conn *to,
 	 * the path already existed and is a directory.  Ensure we can
 	 * write to the directory we create for the duration of the transfer.
 	 */
-	if (sftp_mkdir(to, to_path, &curdir, 0) == 0)
+	if (sftp_mkdir(to, to_path, &curdir, 0) == 0) {
 		created = 1;
-	else {
+		if (!preserve_flag)
+			mode = umask_dir_mode(to, to_path, mode);
+	} else {
 		if (sftp_stat(to, to_path, 0, &newdir) != 0)
 			return -1;
 		if (!S_ISDIR(newdir.perm)) {

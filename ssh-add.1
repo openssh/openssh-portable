@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-add.1,v 1.91 2026/09/16 05:10:12 djm Exp $
+.\"	$OpenBSD: ssh-add.1,v 1.96 2026/12/19 17:01:57 naddy Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -35,7 +35,7 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd $Mdocdate: September 16 2026 $
+.Dd $Mdocdate: December 19 2026 $
 .Dt SSH-ADD 1
 .Os
 .Sh NAME
@@ -68,11 +68,13 @@ adds private key identities to the authentication agent,
 When run without arguments, it adds the files
 .Pa ~/.ssh/id_rsa ,
 .Pa ~/.ssh/id_ecdsa ,
+.Pa ~/.ssh/id_ecdsa384_sk ,
 .Pa ~/.ssh/id_ecdsa_sk ,
 .Pa ~/.ssh/id_ed25519 ,
 .Pa ~/.ssh/id_ed25519_sk
+.Pa ~/.ssh/id_mldsa44_ed25519 ,
 and
-.Pa ~/.ssh/id_mldsa44_ed25519 .
+.Pa ~/.ssh/id_mldsa87_p384 .
 After loading a private key,
 .Nm
 will try to load corresponding certificate information from the
@@ -196,6 +198,9 @@ files by
 .Nm .
 Wildcards patterns may be used for hostnames and certificate host
 keys are supported.
+Host and CA keys that are marked as
+.Dq @revoked
+in these files are never used to identify a host.
 By default, keys added by
 .Nm
 are not destination constrained.
@@ -332,14 +337,14 @@ the built-in USB HID support.
 .Sh FILES
 .Bl -tag -width Ds -compact
 .It Pa ~/.ssh/id_ecdsa
+.It Pa ~/.ssh/id_ecdsa384_sk
 .It Pa ~/.ssh/id_ecdsa_sk
 .It Pa ~/.ssh/id_ed25519
 .It Pa ~/.ssh/id_ed25519_sk
 .It Pa ~/.ssh/id_mldsa44_ed25519
+.It Pa ~/.ssh/id_mldsa87_p384
 .It Pa ~/.ssh/id_rsa
-Contains the ECDSA, authenticator-hosted ECDSA, Ed25519,
-authenticator-hosted Ed25519, MLDSA44-ED25519
-or RSA authentication identity of the user.
+Contains the authentication identities of the user.
 .El
 .Pp
 Identity files should not be readable by anyone but the user.
@@ -359,10 +364,15 @@ is unable to contact the authentication agent.
 .Xr sshd 8
 .Sh AUTHORS
 OpenSSH is a derivative of the original and free
-ssh 1.2.12 release by Tatu Ylonen.
-Aaron Campbell, Bob Beck, Markus Friedl, Niels Provos,
-Theo de Raadt and Dug Song
-removed many bugs, re-added newer features and
-created OpenSSH.
-Markus Friedl contributed the support for SSH
-protocol versions 1.5 and 2.0.
+ssh 1.2.12 release by
+.An Tatu Ylonen .
+.An Aaron Campbell ,
+.An Bob Beck ,
+.An Markus Friedl ,
+.An Niels Provos ,
+.An Theo de Raadt
+and
+.An Dug Song
+removed many bugs, re-added newer features and created OpenSSH.
+.An Markus Friedl
+contributed the support for SSH protocol versions 1.5 and 2.0.

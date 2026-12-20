@@ -22,16 +22,28 @@
 #include <sys/tree.h>
 
 #include <glob.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <stdarg.h>
 #include <string.h>
 
 #include "log.h"
+#include "misc.h"
 #include "xmalloc.h"
 
 #include "sftp-common.h"
 #include "sftp-client.h"
 #include "sftp-usergroup.h"
+
+/*
+ * Maximum number of user IDs and of group IDs to resolve in a single
+ * users-groups-by-id@openssh.com request. Both the request and its reply,
+ * which carries a name for every ID, must fit in SFTP_MAX_MSG_LENGTH.
+ * This leaves room for names of about 500 bytes each.
+ */
+#define MAX_IDS_PER_REQUEST	256
+
+extern volatile sig_atomic_t interrupted;
 
 /* Tree of id, name */
 struct idname {
@@ -99,8 +111,8 @@ freenames(char **names, u_int nnames)
 	free(names);
 }
 
-static void
-lookup_and_record(struct sftp_conn *conn,
+static int
+lookup_and_record_batch(struct sftp_conn *conn,
     u_int *uids, u_int nuids, u_int *gids, u_int ngids)
 {
 	int r;
@@ -110,7 +122,7 @@ lookup_and_record(struct sftp_conn *conn,
 	if ((r = sftp_get_users_groups_by_id(conn, uids, nuids, gids, ngids,
 	    &usernames, &groupnames)) != 0) {
 		debug_fr(r, "sftp_get_users_groups_by_id");
-		return;
+		return r;
 	}
 	for (i = 0; i < nuids; i++) {
 		if (usernames[i] == NULL) {
@@ -130,22 +142,57 @@ lookup_and_record(struct sftp_conn *conn,
 	}
 	freenames(usernames, nuids);
 	freenames(groupnames, ngids);
+	return 0;
 }
 
-static int
-has_id(u_int id, u_int *ids, u_int nids)
+/*
+ * The number of IDs to resolve is determined by the contents of the
+ * listing and is unbounded, so split the lookup into several requests
+ * rather than exceeding the SFTP message size limit, which is fatal.
+ */
+static void
+lookup_and_record(struct sftp_conn *conn,
+    u_int *uids, u_int nuids, u_int *gids, u_int ngids)
 {
-	u_int i;
+	u_int nu, ng;
+
+	while ((nuids > 0 || ngids > 0) && !interrupted) {
+		nu = MINIMUM(nuids, MAX_IDS_PER_REQUEST);
+		ng = MINIMUM(ngids, MAX_IDS_PER_REQUEST);
+		if (lookup_and_record_batch(conn, uids, nu, gids, ng) != 0)
+			return;
+		uids += nu;
+		nuids -= nu;
+		gids += ng;
+		ngids -= ng;
+	}
+}
+
+/* qsort(3) comparison function for ids */
+static int
+id_cmp(const void *a, const void *b)
+{
+	u_int ida = *(const u_int *)a, idb = *(const u_int *)b;
+
+	if (ida == idb)
+		return 0;
+	return ida > idb ? 1 : -1;
+}
+
+/* Sorts an array of ids and removes duplicates. Returns the new length */
+static u_int
+uniq_ids(u_int *ids, u_int nids)
+{
+	u_int i, n;
 
 	if (nids == 0)
 		return 0;
-
-	/* XXX O(N^2) */
-	for (i = 0; i < nids; i++) {
-		if (ids[i] == id)
-			break;
+	qsort(ids, nids, sizeof(*ids), id_cmp);
+	for (i = n = 1; i < nids; i++) {
+		if (ids[i] != ids[n - 1])
+			ids[n++] = ids[i];
 	}
-	return i < nids;
+	return n;
 }
 
 static void
@@ -153,6 +200,14 @@ collect_ids_from_glob(glob_t *g, int user, u_int **idsp, u_int *nidsp)
 {
 	u_int id, i, n = 0, *ids = NULL;
 
+	*idsp = NULL;
+	*nidsp = 0;
+	/* XXX skip consequtive identical ids */
+	for (i = 0; g->gl_pathv[i] != NULL; i++)
+		; /* count entries */
+	if (i == 0)
+		return;
+	ids = xcalloc(i, sizeof(*ids));
 	for (i = 0; g->gl_pathv[i] != NULL; i++) {
 		if (g->gl_statv[i] == NULL) /* no stat information */
 			continue;
@@ -165,13 +220,10 @@ collect_ids_from_glob(glob_t *g, int user, u_int **idsp, u_int *nidsp)
 				continue; /* Already seen */
 			id = (u_int)g->gl_statv[i]->st_gid;
 		}
-		if (has_id(id, ids, n))
-			continue;
-		ids = xrecallocarray(ids, n, n + 1, sizeof(*ids));
 		ids[n++] = id;
 	}
 	*idsp = ids;
-	*nidsp = n;
+	*nidsp = uniq_ids(ids, n);
 }
 
 void
@@ -194,6 +246,14 @@ collect_ids_from_dirents(SFTP_DIRENT **d, int user, u_int **idsp, u_int *nidsp)
 {
 	u_int id, i, n = 0, *ids = NULL;
 
+	*idsp = NULL;
+	*nidsp = 0;
+	/* XXX skip consequtive identical ids */
+	for (i = 0; d[i] != NULL; i++)
+		; /* count entries */
+	if (i == 0)
+		return;
+	ids = xcalloc(i, sizeof(*ids));
 	for (i = 0; d[i] != NULL; i++) {
 		if (user) {
 			if (ruser_name((uid_t)(d[i]->a.uid)) != NULL)
@@ -204,13 +264,10 @@ collect_ids_from_dirents(SFTP_DIRENT **d, int user, u_int **idsp, u_int *nidsp)
 				continue; /* Already seen */
 			id = d[i]->a.gid;
 		}
-		if (has_id(id, ids, n))
-			continue;
-		ids = xrecallocarray(ids, n, n + 1, sizeof(*ids));
 		ids[n++] = id;
 	}
 	*idsp = ids;
-	*nidsp = n;
+	*nidsp = uniq_ids(ids, n);
 }
 
 void

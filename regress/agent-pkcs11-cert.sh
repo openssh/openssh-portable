@@ -1,4 +1,4 @@
-#	$OpenBSD: agent-pkcs11-cert.sh,v 1.3 2025/07/26 01:53:31 djm Exp $
+#	$OpenBSD: agent-pkcs11-cert.sh,v 1.4 2026/12/17 23:56:26 djm Exp $
 #	Placed in the Public Domain.
 
 tid="pkcs11 agent certificate test"
@@ -22,7 +22,15 @@ $SSHKEYGEN -qs $OBJ/ca -I "ed25519_key" -n $USER -z 3 \
 $SSHKEYGEN -qs $OBJ/ca -I "ca_ca" -n $USER -z 4 $OBJ/ca.pub ||
 	fatal "certify CA key failed"
 
+TEST_SSH_PKCS11_COPY="${SSH_SOFTHSM_DIR}/libsofthsm2-copy.so"
+cp "${TEST_SSH_PKCS11}" "${TEST_SSH_PKCS11_COPY}" ||
+	fatal "copy ${TEST_SSH_PKCS11} failed"
+chmod 0755 "${TEST_SSH_PKCS11_COPY}"
+TEST_SSH_PKCS11_COPY=`realpath "$TEST_SSH_PKCS11_COPY"`
+_orig_pkcs11="${TEST_SSH_PKCS11}"
+TEST_SSH_PKCS11="${_orig_pkcs11},${TEST_SSH_PKCS11_COPY}"
 start_ssh_agent
+TEST_SSH_PKCS11="${_orig_pkcs11}"
 
 verbose "load pkcs11 keys and certs"
 # Note: deliberately contains non-cert keys and non-matching cert on commandline
@@ -93,3 +101,48 @@ for x in ${SSH_SOFTHSM_DIR}/EC-cert.pub ${SSH_SOFTHSM_DIR}/RSA-cert.pub \
     ${SSH_SOFTHSM_DIR}/ED25519-cert.pub ; do
 	$SSHADD -T $x || fail "Signing failed for $x"
 done
+
+verbose "two providers sharing keys: cert-only second provider"
+$SSHADD -qD >/dev/null || fatal "clear agent failed"
+p11_ssh_add -qs ${TEST_SSH_PKCS11} ||
+	fatal "failed to add first pkcs11 provider"
+p11_ssh_add -qCs ${TEST_SSH_PKCS11_COPY} ${SSH_SOFTHSM_DIR}/RSA-cert.pub ||
+	fatal "failed to add cert-only second pkcs11 provider"
+for x in ${SSH_SOFTHSM_DIR}/EC.pub ${SSH_SOFTHSM_DIR}/RSA.pub \
+    ${SSH_SOFTHSM_DIR}/ED25519.pub ${SSH_SOFTHSM_DIR}/RSA-cert.pub ; do
+	$SSHADD -T $x || fail "Signing failed for $x"
+done
+p11_ssh_add -e ${TEST_SSH_PKCS11_COPY} >/dev/null 2>&1 ||
+	fatal "failed to remove second pkcs11 provider"
+for x in ${SSH_SOFTHSM_DIR}/EC.pub ${SSH_SOFTHSM_DIR}/RSA.pub \
+    ${SSH_SOFTHSM_DIR}/ED25519.pub ; do
+	$SSHADD -T $x || fail "Signing failed for $x after removing second provider"
+done
+p11_ssh_add -e ${TEST_SSH_PKCS11} >/dev/null 2>&1 ||
+	fatal "failed to remove first pkcs11 provider"
+$SSHADD -ql >/dev/null 2>&1
+r=$?
+if [ $r -ne 1 ]; then
+	fatal "ssh-add -l expected exit 1 after removing both providers (got $r)"
+fi
+
+verbose "two providers sharing keys: separate certs on each provider"
+$SSHADD -qD >/dev/null || fatal "clear agent failed"
+p11_ssh_add -qCs ${TEST_SSH_PKCS11} ${SSH_SOFTHSM_DIR}/RSA-cert.pub ||
+	fatal "failed to add RSA cert on first pkcs11 provider"
+p11_ssh_add -qCs ${TEST_SSH_PKCS11_COPY} ${SSH_SOFTHSM_DIR}/EC-cert.pub ||
+	fatal "failed to add EC cert on second pkcs11 provider"
+for x in ${SSH_SOFTHSM_DIR}/RSA-cert.pub ${SSH_SOFTHSM_DIR}/EC-cert.pub ; do
+	$SSHADD -T $x || fail "Signing failed for $x"
+done
+p11_ssh_add -e ${TEST_SSH_PKCS11_COPY} >/dev/null 2>&1 ||
+	fatal "failed to remove second pkcs11 provider"
+$SSHADD -T ${SSH_SOFTHSM_DIR}/RSA-cert.pub ||
+	fail "Signing failed for RSA-cert after removing second provider"
+p11_ssh_add -e ${TEST_SSH_PKCS11} >/dev/null 2>&1 ||
+	fatal "failed to remove first pkcs11 provider"
+$SSHADD -ql >/dev/null 2>&1
+r=$?
+if [ $r -ne 1 ]; then
+	fatal "ssh-add -l expected exit 1 after removing both providers (got $r)"
+fi

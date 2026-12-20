@@ -1,4 +1,4 @@
-#	$OpenBSD: forward-control.sh,v 1.12 2023/07/28 05:33:15 djm Exp $
+#	$OpenBSD: forward-control.sh,v 1.13 2026/12/15 10:06:38 djm Exp $
 #	Placed in the Public Domain.
 
 tid="sshd control of local and remote forwarding"
@@ -226,3 +226,31 @@ rperm_tests   local     Y     N         Y     N         Y     N
 rperm_tests  remote     N     Y         N     N         N     Y
 rperm_tests      no     N     N         N     N         N     N
 
+
+# Usage: rperm_gwports_tests permission Y|N
+rperm_gwports_tests() {
+	_perm=$1
+	_rfwd=$2
+
+	# PermitListen via sshd_config
+	cp ${OBJ}/authorized_keys_${USER}.bak  ${OBJ}/authorized_keys_${USER}
+	( cat ${OBJ}/sshd_proxy.bak ;
+	  echo "GatewayPorts yes" ;
+	  echo "PermitListen $_perm" ) \
+	    > ${OBJ}/sshd_proxy
+	check_rfwd $_rfwd "GatewayPorts=yes, PermitListen $_perm"
+	# permitlisten via authorized_keys
+	sed "s/^/permitlisten=\"$_perm\" /" \
+	    < ${OBJ}/authorized_keys_${USER}.bak \
+	    > ${OBJ}/authorized_keys_${USER} || fatal "sed 6 fail"
+	( cat ${OBJ}/sshd_proxy.bak ;
+	  echo "GatewayPorts yes" ) \
+	    > ${OBJ}/sshd_proxy
+	check_rfwd $_rfwd "GatewayPorts=yes, permitlisten=$_perm"
+}
+
+# GatewayPorts=yes overrides the requested listen address with the wildcard
+# address, so a permission for the requested address alone must not match.
+rperm_gwports_tests "127.0.0.1:$RFWD_PORT"	N
+rperm_gwports_tests "*:$RFWD_PORT"		Y
+rperm_gwports_tests "$RFWD_PORT"		Y

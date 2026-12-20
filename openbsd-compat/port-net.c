@@ -261,6 +261,7 @@ sys_tun_open(int tun, int mode, char **ifname)
 		debug("%s: ioctl(%d, TUNSIFHEAD, 1): %s", __func__, fd,
 		    strerror(errno));
 		close(fd);
+		return (-1);
 	}
 #endif
 
@@ -328,8 +329,12 @@ sys_tun_infilter(struct ssh *ssh, struct Channel *c, char *buf, int _len)
 	len = _len;
 
 #if defined(SSH_TUN_PREPEND_AF)
-	if (len <= sizeof(iph) || len > sizeof(rbuf) - 4)
-		return -1;
+	/*
+	 * Drop packets that cannot be forwarded. Don't return -1 here, that
+	 * would stop the channel from reading the tunnel device for good.
+	 */
+	if (len < sizeof(iph) || len > sizeof(rbuf) - 4)
+		return 0;
 	/* Determine address family from packet IP header. */
 	memcpy(&iph, buf, sizeof(iph));
 	af = iph.ip_v == 6 ? OPENBSD_AF_INET6 : OPENBSD_AF_INET;
@@ -341,7 +346,7 @@ sys_tun_infilter(struct ssh *ssh, struct Channel *c, char *buf, int _len)
 #elif defined(SSH_TUN_COMPAT_AF)
 	/* Convert existing address family header to OpenBSD value */
 	if (len <= 4)
-		return -1;
+		return 0; /* drop, as above */
 	af = PEEK_U32(buf);
 	/* Put it back */
 	POKE_U32(buf, af == AF_INET6 ? OPENBSD_AF_INET6 : OPENBSD_AF_INET);
@@ -363,8 +368,11 @@ sys_tun_outfilter(struct ssh *ssh, struct Channel *c,
 	/* XXX new API is incompatible with this signature. */
 	if ((r = sshbuf_get_string(c->output, data, dlen)) != 0)
 		fatal("%s: buffer error: %s", __func__, ssh_err(r));
-	if (*dlen < sizeof(af))
+	if (*dlen < sizeof(af)) {
+		free(*data);
+		*data = NULL;
 		return (NULL);
+	}
 	buf = *data;
 
 #if defined(SSH_TUN_PREPEND_AF)

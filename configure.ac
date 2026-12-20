@@ -168,6 +168,7 @@ AC_COMPILE_IFELSE([AC_LANG_SOURCE([[int main(void) { return 0; }]])],
 )
 CFLAGS="$saved_CFLAGS"
 
+CFLAGS_EXTRA=
 if test "$GCC" = "yes" || test "$GCC" = "egcs"; then
 	AC_MSG_CHECKING([gcc version])
 	GCC_VER=`$CC -v 2>&1 | $AWK '/gcc version /{print $3}'`
@@ -197,6 +198,7 @@ if test "$GCC" = "yes" || test "$GCC" = "egcs"; then
 	OSSH_CHECK_CFLAG_COMPILE([-Wno-error=discarded-qualifiers])
 	OSSH_CHECK_CFLAG_COMPILE([-Wno-error=incompatible-pointer-types-discards-qualifiers])
 	OSSH_CHECK_CFLAG_COMPILE([-Wno-error=format-truncation])
+	OSSH_CHECK_CFLAG_COMPILE([-Wno-error=missing-field-initializers])
 	OSSH_CHECK_CFLAG_COMPILE([-Qunused-arguments])
 	OSSH_CHECK_CFLAG_COMPILE([-Wall])
 	OSSH_CHECK_CFLAG_COMPILE([-Wextra])
@@ -221,7 +223,13 @@ if test "$GCC" = "yes" || test "$GCC" = "egcs"; then
 	# that can overflow. We must check that the result of enabling it
 	# actually links. The test program compiled/linked includes a number
 	# of integer operations that should exercise this.
+	trapv_saved_CFLAGS="$CFLAGS"
 	OSSH_CHECK_CFLAG_LINK([-ftrapv])
+	if test "x$CFLAGS" != "x$trapv_saved_CFLAGS"; then
+		# Build the imported crypto code without this extra flag.
+		CFLAGS="$trapv_saved_CFLAGS"
+		CFLAGS_EXTRA="-ftrapv"
+	fi
 	# clang 15 seems to have a bug in -fzero-call-used-regs=all.  See
 	# https://bugzilla.mindrot.org/show_bug.cgi?id=3475 and
 	# https://github.com/llvm/llvm-project/issues/59242
@@ -982,6 +990,9 @@ int main(void) { if (NSVersionOfRunTimeLibrary("System") >= (60 << 16))
 	AC_DEFINE([_PATH_BTMP], ["/var/log/btmp"], [log for bad login attempts])
 	AC_DEFINE([USE_BTMP])
 	AC_DEFINE([LINUX_OOM_ADJUST], [1], [Adjust Linux out-of-memory killer])
+	AC_CHECK_HEADERS([linux/magic.h])
+	AC_DEFINE([LINUX_NO_PROCFS], [1],
+		[Refuse opening files on procfs in sftp-server on Linux])
 	AC_DEFINE([SSH_INACT_STYLE_DAYS_AFTER_EXPIRY], [1],
 		[Define if shadow password sp_inact is interpreted as the
 		number of days after password expiry to lock an account])
@@ -2095,6 +2106,24 @@ AC_COMPILE_IFELSE(
     PICFLAG=""; ])
 CFLAGS="$SAVED_CFLAGS"
 AC_SUBST([PICFLAG])
+
+AC_CACHE_CHECK([for the asynchronous resolver API], [ac_cv_have_asr], [
+	AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <netdb.h>
+#include <asr.h>
+	]], [[
+		struct asr_query *q;
+		struct asr_result ar;
+		q = getaddrinfo_async("localhost", "22", 0, 0);
+		if (q != 0 && asr_run(q, &ar) == 0)
+			asr_abort(q);
+	]])], [ac_cv_have_asr=yes], [ac_cv_have_asr=no])
+])
+if test "x$ac_cv_have_asr" = "xyes"; then
+	AC_DEFINE([WITH_ASR], [1], [Use the asynchronous resolver API])
+fi
 
 dnl    Checks for library functions. Please keep in alphabetical order
 AC_CHECK_FUNCS([ \
@@ -4867,7 +4896,8 @@ AC_SEARCH_LIBS([getrrsetbyname], [resolv],
 		AC_CHECK_MEMBER([HEADER.ad],
 			[AC_DEFINE([HAVE_HEADER_AD], [1],
 			    [Define if HEADER.ad exists in arpa/nameser.h])], ,
-			[#include <arpa/nameser.h>])
+			[#include <sys/types.h>
+			#include <arpa/nameser.h>])
 	])
 
 AC_MSG_CHECKING([if struct __res_state _res is an extern])
@@ -5839,6 +5869,7 @@ LDFLAGS_NOPIE=`echo "$LDFLAGS" | sed 's/^-pie //;s/ -pie//g'`
 CFLAGS_NOPIE=`echo "$CFLAGS" | sed 's/^-fPIE //;s/ -fPIE//g'`
 AC_SUBST([LDFLAGS_NOPIE])
 AC_SUBST([CFLAGS_NOPIE])
+AC_SUBST([CFLAGS_EXTRA])
 AC_SUBST([COMPATINCLUDES])
 AC_SUBST([POSIX_SHELL])
 
@@ -5906,7 +5937,7 @@ echo ""
 
 echo "              Host: ${host}"
 echo "          Compiler: ${CC}"
-echo "    Compiler flags: ${CFLAGS}"
+echo "    Compiler flags: ${CFLAGS} ${CFLAGS_EXTRA}"
 echo "Preprocessor flags: ${CPPFLAGS}"
 echo "      Linker flags: ${LDFLAGS}"
 echo "         Libraries: ${LIBS}"

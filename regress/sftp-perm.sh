@@ -267,5 +267,50 @@ perm_test \
 # readlink
 # fstatvfs
 
+verbose "$tid: invalid -O option"
+prepare_files ""
+prepare_server -O invalid-option
+run_client "pwd" && fail "invalid -O option succeeded"
+
+if test "$(uname -s)" = "Linux" && test -r /proc/self/stat; then
+	verbose "$tid: procfs denied by default"
+	prepare_files ""
+	prepare_server
+	run_client "get /proc/self/stat $COPY" &&
+	    fail "procfs open succeeded without -O allow-procfs"
+	postcondition "procfs open denied" "test ! -f $COPY"
+
+	prepare_files ""
+	prepare_server
+	run_client "ls /proc/self" &&
+	    fail "procfs opendir succeeded without -O allow-procfs"
+
+	prepare_files "ln -s /proc/self/stat ${COPY}.1"
+	prepare_server
+	run_client "get ${COPY}.1 $COPY" &&
+	    fail "procfs symlink open succeeded without -O allow-procfs"
+	postcondition "procfs symlink open denied" "test ! -f $COPY"
+
+	verbose "$tid: procfs allowed with -O allow-procfs"
+	prepare_files ""
+	prepare_server -O allow-procfs
+	run_client "get /proc/self/stat $COPY" ||
+	    fail "procfs open failed with -O allow-procfs"
+	postcondition "procfs open allowed" "test -s $COPY"
+
+	prepare_files ""
+	prepare_server -O allow-procfs
+	run_client "ls /proc/self" ||
+	    fail "procfs opendir failed with -O allow-procfs"
+else
+	if test "$(uname -s)" != "Linux"; then
+		verbose "$tid: -O allow-procfs rejected on non-Linux"
+		prepare_files ""
+		prepare_server -O allow-procfs
+		run_client "pwd" &&
+		    fail "non-Linux -O allow-procfs succeeded"
+	fi
+fi
+
 rm -rf ${COPY} ${COPY}.1 ${COPY}.dd
 

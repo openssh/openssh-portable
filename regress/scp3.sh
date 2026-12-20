@@ -1,4 +1,4 @@
-#	$OpenBSD: scp3.sh,v 1.6 2025/10/13 00:56:15 djm Exp $
+#	$OpenBSD: scp3.sh,v 1.7 2026/11/29 10:10:20 djm Exp $
 #	Placed in the Public Domain.
 
 tid="scp3"
@@ -77,6 +77,26 @@ for mode in scp sftp ; do
 	forest
 	$SCP $scpopts -r hostA:${DIR}/subdir/.. hostB:${DIR2} || \
 		fail "copy failed"
+	diff ${DIFFOPT} ${DIR} ${DIR2} || fail "corrupted copy"
+
+	# Legacy scp leaves wildcard expansion to the remote shell and
+	# can't tell how many files matched.
+	verbose "$tag: multiple matches to non-directory target"
+	scpclean
+	echo a > ${DIR}/copy
+	echo b > ${DIR}/copy2
+	echo c > ${COPY}
+	echo c > ${COPY2}
+	$SCP $scpopts "hostA:${DIR}/copy*" hostB:${COPY2} 2>/dev/null && \
+		fail "copy succeeded"
+	cmp ${COPY} ${COPY2} >/dev/null || fail "corrupt target"
+
+	verbose "$tag: multiple matches to nonexistent target"
+	scpclean
+	rm -rf ${DIR2}
+	echo a > ${DIR}/copy
+	echo b > ${DIR}/copy2
+	$SCP $scpopts "hostA:${DIR}/copy*" hostB:${DIR2} || fail "copy failed"
 	diff ${DIFFOPT} ${DIR} ${DIR2} || fail "corrupted copy"
 done
 

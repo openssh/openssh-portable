@@ -35,6 +35,7 @@
 .Op Fl d Ar start_directory
 .Op Fl f Ar log_facility
 .Op Fl l Ar log_level
+.Op Fl O Ar option
 .Op Fl P Ar denied_requests
 .Op Fl p Ar allowed_requests
 .Op Fl u Ar umask
@@ -99,6 +100,20 @@ performs on behalf of the client.
 DEBUG and DEBUG1 are equivalent.
 DEBUG2 and DEBUG3 each specify higher levels of debugging output.
 The default is ERROR.
+.It Fl O Ar option
+Specify an option when starting
+.Nm .
+The only supported option is
+.Cm allow-procfs ,
+which is supported on Linux only.
+.Pp
+On Linux,
+.Nm
+refuses attempts to open files or directories on procfs by default
+to prevent access to process memory and state.
+The
+.Cm allow-procfs
+option re-enables opening files and directories on procfs.
 .It Fl P Ar denied_requests
 Specifies a comma-separated list of SFTP protocol requests that are banned by
 the server.

@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keyscan.c,v 1.174 2026/11/24 23:59:37 djm Exp $ */
+/* $OpenBSD: ssh-keyscan.c,v 1.180 2026/12/06 01:24:14 djm Exp $ */
 /*
  * Copyright 1995, 1996 by David Mazieres <dm@lcs.mit.edu>.
  *
@@ -52,6 +52,7 @@
 #include "ssh_api.h"
 #include "dns.h"
 #include "addr.h"
+#include "utf8.h"
 
 /* Flag indicating whether IPv4 or IPv6.  This can be set on the command line.
    Default value is AF_UNSPEC means both IPv4 and IPv6. */
@@ -65,12 +66,14 @@ int ssh_port = SSH_DEFAULT_PORT;
 #define KT_ECDSA_SK	(1<<4)
 #define KT_ED25519_SK	(1<<5)
 #define KT_MLDSA44_ED25519 (1<<6)
+#define KT_MLDSA87_P384 (1<<7)
+#define KT_ECDSA_P384_SK (1<<8)
 
 #define KT_MIN		KT_RSA
-#define KT_MAX		KT_MLDSA44_ED25519
+#define KT_MAX		KT_ECDSA_P384_SK
 
 int get_cert = 0;
-int get_keytypes = KT_RSA|KT_ECDSA|KT_ED25519|KT_ECDSA_SK|KT_ED25519_SK|KT_MLDSA44_ED25519;
+int get_keytypes = KT_RSA|KT_ECDSA|KT_ED25519|KT_ECDSA_SK|KT_ED25519_SK|KT_MLDSA44_ED25519|KT_MLDSA87_P384|KT_ECDSA_P384_SK;
 
 int hash_hosts = 0;		/* Hash hostname on output */
 
@@ -267,10 +270,20 @@ keygrab_ssh2(con *c)
 		    "ssh-mldsa44-ed25519-cert" :
 		    "ssh-mldsa44-ed25519";
 		break;
+	case KT_MLDSA87_P384:
+		myproposal[PROPOSAL_SERVER_HOST_KEY_ALGS] = get_cert ?
+		    "ssh-mldsa87-p384-cert" :
+		    "ssh-mldsa87-p384";
+		break;
 	case KT_ECDSA_SK:
 		myproposal[PROPOSAL_SERVER_HOST_KEY_ALGS] = get_cert ?
 		    "sk-ecdsa-sha2-nistp256-cert-v01@openssh.com" :
 		    "sk-ecdsa-sha2-nistp256@openssh.com";
+		break;
+	case KT_ECDSA_P384_SK:
+		myproposal[PROPOSAL_SERVER_HOST_KEY_ALGS] = get_cert ?
+		    "sk-ecdsa-sha2-nistp384-cert-v01@openssh.com" :
+		    "sk-ecdsa-sha2-nistp384@openssh.com";
 		break;
 	case KT_ED25519_SK:
 		myproposal[PROPOSAL_SERVER_HOST_KEY_ALGS] = get_cert ?
@@ -602,7 +615,7 @@ congreet(int s)
 	}
 	/* The comment names the host, which -H promises not to reveal */
 	if (!quiet && !hash_hosts) {
-		fprintf(stdout, "%c %s:%d %s\n", print_sshfp ? ';' : '#',
+		fmprintf(stdout, "%c %s:%d %s\n", print_sshfp ? ';' : '#',
 		    c->c_name, ssh_port, chop(buf));
 	}
 	keygrab_ssh2(c);
@@ -667,15 +680,22 @@ static void
 do_one_host(char *host)
 {
 	char *name = strnnsep(&host, " \t\n");
+	char *oname;
 	int j;
 
 	if (name == NULL)
 		return;
+	/*
+	 * The optional output name list is the next field. Don't let the
+	 * whitespace that separates it from the address list leak into it.
+	 */
+	if ((oname = strnnsep(&host, " \t\n")) == NULL)
+		oname = name;
 	for (j = KT_MIN; j <= KT_MAX; j *= 2) {
 		if (get_keytypes & j) {
 			while (ncon >= MAXCON)
 				conloop();
-			conalloc(name, *host ? host : name, j);
+			conalloc(name, oname, j);
 		}
 	}
 }
@@ -689,8 +709,9 @@ do_host(char *host)
 
 	if (host == NULL)
 		return;
-	if (addr_pton_cidr(host, &addr, &masklen) != 0) {
-		/* Assume argument is a hostname */
+	if (strchr(host, ' ') != NULL || strchr(host, '\t') != NULL ||
+	    addr_pton_cidr(host, &addr, &masklen) != 0) {
+		/* Assume argument is a hostname, or "hostname namelist". */
 		do_one_host(host);
 	} else {
 		/* Argument is a CIDR range */
@@ -819,11 +840,17 @@ main(int argc, char **argv)
 				case KEY_ED25519_SK:
 					get_keytypes |= KT_ED25519_SK;
 					break;
-				case KEY_ECDSA_SK:
+				case KEY_ECDSA_P256_SK:
 					get_keytypes |= KT_ECDSA_SK;
+					break;
+				case KEY_ECDSA_P384_SK:
+					get_keytypes |= KT_ECDSA_P384_SK;
 					break;
 				case KEY_MLDSA44_ED25519:
 					get_keytypes |= KT_MLDSA44_ED25519;
+					break;
+				case KEY_MLDSA87_P384:
+					get_keytypes |= KT_MLDSA87_P384;
 					break;
 				case KEY_UNSPEC:
 				default:

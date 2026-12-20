@@ -1,4 +1,4 @@
-/*	$OpenBSD: sshbuf-misc.c,v 1.23 2026/03/28 05:10:25 djm Exp $	*/
+/*	$OpenBSD: sshbuf-misc.c,v 1.24 2026/12/19 13:14:04 djm Exp $	*/
 /*
  * Copyright (c) 2011 Damien Miller
  *
@@ -326,34 +326,35 @@ int
 sshbuf_read(int fd, struct sshbuf *buf, size_t maxlen, size_t *rlen)
 {
 	int r, oerrno;
-	size_t adjust;
-	ssize_t rr;
+	size_t rr, adjust;
+	ssize_t srr;
 	u_char *d;
 
 	if (rlen != NULL)
 		*rlen = 0;
 	if ((r = sshbuf_reserve(buf, maxlen, &d)) != 0)
 		return r;
-	rr = read(fd, d, maxlen);
+	srr = read(fd, d, maxlen);
+	rr = srr < 0 ? 0 : (size_t)srr;
 	oerrno = errno;
 
 	/* Adjust the buffer to include only what was actually read */
-	if ((adjust = maxlen - (rr > 0 ? rr : 0)) != 0) {
+	if ((adjust = maxlen - rr) != 0) {
 		if ((r = sshbuf_consume_end(buf, adjust)) != 0) {
 			/* avoid returning uninitialised data to caller */
 			memset(d + rr, '\0', adjust);
 			return SSH_ERR_INTERNAL_ERROR; /* shouldn't happen */
 		}
 	}
-	if (rr < 0) {
+	if (srr < 0) {
 		errno = oerrno;
 		return SSH_ERR_SYSTEM_ERROR;
-	} else if (rr == 0) {
+	} else if (srr == 0) {
 		errno = EPIPE;
 		return SSH_ERR_SYSTEM_ERROR;
 	}
 	/* success */
 	if (rlen != NULL)
-		*rlen = (size_t)rr;
+		*rlen = rr;
 	return 0;
 }

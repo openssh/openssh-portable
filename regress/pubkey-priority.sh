@@ -1,4 +1,4 @@
-#	$OpenBSD: pubkey-priority.sh,v 1.2 2026/08/03 23:22:23 dtucker Exp $
+#	$OpenBSD: pubkey-priority.sh,v 1.4 2026/12/05 23:47:47 djm Exp $
 #	Placed in the Public Domain.
 
 tid="public key priority and ordering"
@@ -104,10 +104,12 @@ agent_sk_notouch ED25519-SK
 explicit_agent ED25519
 $HOME/.ssh/id_rsa RSA
 $HOME/.ssh/id_ecdsa ECDSA
+$HOME/.ssh/id_ecdsa384_sk 
 $HOME/.ssh/id_ecdsa_sk ECDSA-SK
 $HOME/.ssh/id_ed25519 ED25519
-$HOME/.ssh/id_ed25519_sk 
-$HOME/.ssh/id_mldsa44_ed25519 
+$HOME/.ssh/id_ed25519_sk
+$HOME/.ssh/id_mldsa44_ed25519
+$HOME/.ssh/id_mldsa87_p384
 EOF
 
 awk '{print $1 " " $2}' <  $OBJ/prio_implicit.out > $OBJ/prio_implicit.got

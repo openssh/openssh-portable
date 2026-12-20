@@ -37,6 +37,7 @@ limitations under the License.
 
 /* Externs that mux.c declares. */
 int tty_flag = 0;
+int debug_flag = 0;
 Options options;
 char *host = NULL;
 struct sshbuf *command = NULL;
@@ -213,6 +214,16 @@ void
 client_register_global_confirm(global_confirm_cb *cb, void *ctx)
 {
 	(void)cb; (void)ctx;
+}
+
+int
+client_confirm_remote_forward(struct ssh *ssh, int type, struct Forward *rfwd,
+    char **errp)
+{
+	(void)ssh; (void)type; (void)rfwd;
+	if (errp != NULL)
+		*errp = NULL;
+	return 0;
 }
 
 void

@@ -1,4 +1,4 @@
-/* $OpenBSD: auth2-hostbased.c,v 1.60 2026/10/30 06:35:25 djm Exp $ */
+/* $OpenBSD: auth2-hostbased.c,v 1.61 2026/12/18 03:24:58 djm Exp $ */
 /*
  * Copyright (c) 2000 Markus Friedl.  All rights reserved.
  *
@@ -184,7 +184,7 @@ hostbased_key_allowed(struct ssh *ssh, struct passwd *pw,
     const char *cuser, char *chost, struct sshkey *key)
 {
 	const char *resolvedname, *ipaddr, *lookup, *reason;
-	HostStatus host_status;
+	HostStatus host_status, host_status2;
 	int len;
 	char *fp;
 
@@ -244,12 +244,18 @@ hostbased_key_allowed(struct ssh *ssh, struct passwd *pw,
 	    _PATH_SSH_SYSTEM_HOSTFILE,
 	    options.ignore_user_known_hosts ? NULL : _PATH_SSH_USER_HOSTFILE);
 
-	/* backward compat if no key has been found. */
-	if (host_status == HOST_NEW) {
-		host_status = check_key_in_hostfiles(pw, key, lookup,
+	/*
+	 * backward compat if no key has been found. These files are still
+	 * consulted when one has been: a key that is revoked in any of the
+	 * files must never be accepted.
+	 */
+	if (host_status != HOST_REVOKED) {
+		host_status2 = check_key_in_hostfiles(pw, key, lookup,
 		    _PATH_SSH_SYSTEM_HOSTFILE2,
 		    options.ignore_user_known_hosts ? NULL :
 		    _PATH_SSH_USER_HOSTFILE2);
+		if (host_status == HOST_NEW || host_status2 == HOST_REVOKED)
+			host_status = host_status2;
 	}
 
 	if (host_status == HOST_OK) {

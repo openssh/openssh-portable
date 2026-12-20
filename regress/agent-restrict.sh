@@ -1,4 +1,4 @@
-#	$OpenBSD: agent-restrict.sh,v 1.8 2025/05/23 08:40:13 dtucker Exp $
+#	$OpenBSD: agent-restrict.sh,v 1.9 2026/12/12 11:18:52 djm Exp $
 #	Placed in the Public Domain.
 
 tid="agent restrictions"
@@ -310,6 +310,32 @@ clear_agent
 $SSHADD -h host_e -H $OBJ/known_hosts -q $OBJ/user_d || fatal "add key"
 hide_privatekeys
 expect_fail d "restricted agent w/ incorrect cert principal"
+restore_privatekeys
+
+verbose "agent restriction ignores revoked host keys"
+reset_keys authinfo
+reset_expect_keys
+clear_agent
+# host_a still matches the CA, so the constraint can be created, but it
+# must not permit the revoked host key.
+cp $OBJ/known_hosts $OBJ/known_hosts.revoked
+(printf "@revoked * " ; cat $OBJ/host_a.pub) >> $OBJ/known_hosts.revoked
+$SSHADD -h host_a -H $OBJ/known_hosts.revoked -q $OBJ/user_a 2>/dev/null || \
+	fatal "add key"
+hide_privatekeys
+expect_fail host_a "restricted agent w/ revoked host key"
+restore_privatekeys
+# With the CA revoked too, no keys remain for host_a or host_d.
+(printf "@revoked * " ; cat $OBJ/host_ca.pub) >> $OBJ/known_hosts.revoked
+for h in a d ; do
+	$SSHADD -h host_$h -H $OBJ/known_hosts.revoked -q $OBJ/user_$h \
+	    >/dev/null 2>&1 && fail "added key for revoked host_$h"
+done
+# Hosts with keys that are not revoked are unaffected.
+$SSHADD -h host_b -H $OBJ/known_hosts.revoked -q $OBJ/user_b 2>/dev/null || \
+	fatal "add key"
+hide_privatekeys
+expect_succeed b "restricted agent w/ unrelated revoked keys"
 restore_privatekeys
 
 # Prepares the script used to drive chained ssh connections for the
