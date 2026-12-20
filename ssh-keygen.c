@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.522 2026/12/20 02:31:37 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.523 2026/12/20 02:58:54 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1529,11 +1529,21 @@ do_change_passphrase(struct passwd *pw, char * const *opts, size_t nopts)
 		passphrase1 = xstrdup(identity_new_passphrase);
 		passphrase2 = NULL;
 	} else {
+		/*
+		 * An empty passphrase removes the encryption, so don't
+		 * accept a failed or cancelled prompt as an empty one.
+		 */
 		passphrase1 =
 			read_passphrase("Enter new passphrase (empty for no "
-			    "passphrase): ", RP_ALLOW_STDIN);
+			    "passphrase): ", RP_ALLOW_STDIN|RP_ALLOW_EOF);
+		if (passphrase1 == NULL)
+			fatal("Unable to read new passphrase; key not changed");
 		passphrase2 = read_passphrase("Enter same passphrase again: ",
-		    RP_ALLOW_STDIN);
+		    RP_ALLOW_STDIN|RP_ALLOW_EOF);
+		if (passphrase2 == NULL) {
+			freezero(passphrase1, strlen(passphrase1));
+			fatal("Unable to read new passphrase; key not changed");
+		}
 
 		/* Verify that they are the same. */
 		if (strcmp(passphrase1, passphrase2) != 0) {
@@ -3319,8 +3329,17 @@ read_check_passphrase(const char *prompt1, const char *prompt2,
 	char *passphrase1, *passphrase2;
 
 	for (;;) {
-		passphrase1 = read_passphrase(prompt1, RP_ALLOW_STDIN);
-		passphrase2 = read_passphrase(prompt2, RP_ALLOW_STDIN);
+		/* A failed or cancelled prompt is not an empty passphrase */
+		passphrase1 = read_passphrase(prompt1,
+		    RP_ALLOW_STDIN|RP_ALLOW_EOF);
+		if (passphrase1 == NULL)
+			fatal("Unable to read passphrase");
+		passphrase2 = read_passphrase(prompt2,
+		    RP_ALLOW_STDIN|RP_ALLOW_EOF);
+		if (passphrase2 == NULL) {
+			freezero(passphrase1, strlen(passphrase1));
+			fatal("Unable to read passphrase");
+		}
 		if (strcmp(passphrase1, passphrase2) == 0) {
 			freezero(passphrase2, strlen(passphrase2));
 			return passphrase1;
