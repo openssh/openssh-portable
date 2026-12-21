@@ -1,4 +1,4 @@
-/* $OpenBSD: compat.c,v 1.130 2026/12/12 09:27:38 djm Exp $ */
+/* $OpenBSD: compat.c,v 1.131 2026/12/21 05:43:06 djm Exp $ */
 /*
  * Copyright (c) 1999, 2000, 2001, 2002 Markus Friedl.  All rights reserved.
  *
@@ -55,8 +55,7 @@ compat_banner(struct ssh *ssh, const char *version)
 		{ "OpenSSH_2*,"
 		  "OpenSSH_3*,"
 		  "OpenSSH_4*",		SSH_BUG_SIGTYPE },
-		{ "OpenSSH_5*",		SSH_NEW_OPENSSH|SSH_BUG_DYNAMIC_RPORT|
-					SSH_BUG_SIGTYPE},
+		{ "OpenSSH_5*",		SSH_NEW_OPENSSH|SSH_BUG_SIGTYPE},
 		{ "OpenSSH_6.6.1*",	SSH_NEW_OPENSSH|SSH_BUG_SIGTYPE},
 		{ "OpenSSH_6.5*,"
 		  "OpenSSH_6.6*",	SSH_NEW_OPENSSH|SSH_BUG_CURVE25519PAD|

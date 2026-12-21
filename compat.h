@@ -1,4 +1,4 @@
-/* $OpenBSD: compat.h,v 1.64 2026/12/12 09:27:38 djm Exp $ */
+/* $OpenBSD: compat.h,v 1.65 2026/12/21 05:43:06 djm Exp $ */
 
 /*
  * Copyright (c) 1999, 2000, 2001 Markus Friedl.  All rights reserved.
@@ -53,7 +53,7 @@
 /* #define unused		0x01000000 */
 /* #define unused		0x02000000 */
 #define SSH_NEW_OPENSSH		0x04000000
-#define SSH_BUG_DYNAMIC_RPORT	0x08000000
+/* #define unused		0x08000000 */
 #define SSH_BUG_CURVE25519PAD	0x10000000
 #define SSH_BUG_HOSTKEYS	0x20000000
 #define SSH_BUG_DHGEX_LARGE	0x40000000

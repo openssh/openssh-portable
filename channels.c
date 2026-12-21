@@ -1,4 +1,4 @@
-/* $OpenBSD: channels.c,v 1.502 2026/12/20 14:15:12 markus Exp $ */
+/* $OpenBSD: channels.c,v 1.503 2026/12/21 05:43:06 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -4446,8 +4446,7 @@ channel_setup_fwd_listener_tcpip(struct ssh *ssh, int type,
 		c->path = xstrdup(host);
 		c->host_port = fwd->connect_port;
 		c->listening_addr = addr == NULL ? NULL : xstrdup(addr);
-		if (fwd->listen_port == 0 && allocated_listen_port != NULL &&
-		    !(ssh->compat & SSH_BUG_DYNAMIC_RPORT))
+		if (fwd->listen_port == 0 && allocated_listen_port != NULL)
 			c->listening_port = *allocated_listen_port;
 		else
 			c->listening_port = fwd->listen_port;
@@ -5139,10 +5138,8 @@ channel_update_permission(struct ssh *ssh, int idx, int newport)
 	    pset->permitted_user[idx].port_to_connect);
 	if (newport <= 0)
 		fwd_perm_clear(&pset->permitted_user[idx]);
-	else {
-		pset->permitted_user[idx].listen_port =
-		    (ssh->compat & SSH_BUG_DYNAMIC_RPORT) ? 0 : newport;
-	}
+	else
+		pset->permitted_user[idx].listen_port = newport;
 }
 
 /* Try to start non-blocking connect to next host in cctx list */
