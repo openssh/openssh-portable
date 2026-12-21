@@ -90,7 +90,7 @@ aix_usrinfo(struct passwd *pw)
 	memset(old_uinfo, 0, sizeof(old_uinfo));
 	old_len = usrinfo(GETUINFOX, old_uinfo, sizeof(old_uinfo));
 	if (old_len < 0) {
-		debug3("AIX/UsrInfo: usrinfo GETUINFOX failed: %s",
+		debug3("AIX/UsrInfo: usrinfo GETUINFOX returned: %s",
 		    strerror(errno));
 	} else if (old_len > 0 && old_len <= (int)sizeof(old_uinfo)) {
 		entry = old_uinfo;
