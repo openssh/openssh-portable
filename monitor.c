@@ -1337,8 +1337,10 @@ mm_answer_pam_respond(struct ssh *ssh, int sock, struct sshbuf *m)
 				    __func__, ssh_err(r));
 		}
 		ret = (sshpam_device.respond)(sshpam_ctxt, num, resp);
-		for (i = 0; i < num; ++i)
+		for (i = 0; i < num; ++i) {
+			explicit_bzero(resp[i], strlen(resp[i]));
 			free(resp[i]);
+		}
 		free(resp);
 	} else {
 		ret = (sshpam_device.respond)(sshpam_ctxt, num, NULL);
