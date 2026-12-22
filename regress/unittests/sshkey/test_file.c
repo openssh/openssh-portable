@@ -392,6 +392,7 @@ sshkey_file_tests(void)
 
 	sshkey_free(k1);
 
+#ifdef WITH_OPENSSL
 	TEST_START("parse MLDSA87-P384 from private");
 	buf = load_file("mldsa87_p384_1");
 	ASSERT_INT_EQ(sshkey_parse_private_fileblob(buf, "", &k1, NULL), 0);
@@ -456,6 +457,7 @@ sshkey_file_tests(void)
 	TEST_DONE();
 
 	sshkey_free(k1);
+#endif /* WITH_OPENSSL */
 
 #ifdef ENABLE_SK
 #if defined(WITH_OPENSSL)
