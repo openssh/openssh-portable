@@ -324,6 +324,9 @@ static const struct sock_filter preauth_insns[] = {
 #ifdef __NR_statx
 	SC_DENY(__NR_statx, EACCES),
 #endif
+#ifdef __NR_prctl
+	SC_DENY(__NR_prctl, EINVAL),
+#endif
 
 	/* Syscalls to permit */
 #ifdef __NR_brk
