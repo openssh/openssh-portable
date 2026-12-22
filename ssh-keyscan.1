@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-keyscan.1,v 1.56 2026/12/05 23:46:51 djm Exp $
+.\"	$OpenBSD: ssh-keyscan.1,v 1.57 2026/12/22 12:44:38 markus Exp $
 .\"
 .\" Copyright 1995, 1996 by David Mazieres <dm@lcs.mit.edu>.
 .\"
@@ -6,7 +6,7 @@
 .\" permitted provided that due credit is given to the author and the
 .\" OpenBSD project by leaving this copyright notice intact.
 .\"
-.Dd $Mdocdate: December 5 2026 $
+.Dd $Mdocdate: December 22 2026 $
 .Dt SSH-KEYSCAN 1
 .Os
 .Sh NAME
@@ -113,8 +113,30 @@ and banner, as if
 had been specified.
 .It Fl O Ar option
 Specify a key/value option.
-At present, only a single option is supported:
+The following options are supported:
 .Bl -tag -width Ds
+.It Cm json
+Print one JSON object per line for each successful connection instead of
+.Xr known_hosts 5
+lines.
+The object contains the server's identification string, the algorithm
+lists from its key exchange proposal, the algorithms that were negotiated
+and the host key that the server presented.
+The list of host key algorithms in the proposal
+.Pq Dq server_host_key_algs
+names all host key types the server offers, not only the one that was
+retrieved.
+The lists appear in the order of the fields of the
+.Dv SSH_MSG_KEXINIT
+message in RFC 4253 section 7.1, with
+.Dq ctos
+and
+.Dq stoc
+standing for the client-to-server and server-to-client directions.
+For certificate host keys (see
+.Fl c )
+the serial number, key ID, list of principals, validity interval,
+signature algorithm and the CA key are included too.
 .It Cm hashalg Ns = Ns Ar algorithm
 Selects a hash algorithm to use when printing SSHFP records using the
 .Fl D
