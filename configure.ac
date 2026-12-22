@@ -468,6 +468,7 @@ if test "x$ac_cv_header_sys_stat_h" != "xyes"; then
 fi
 
 AC_CHECK_HEADERS([ \
+	arpa/nameser_compat.h \
 	blf.h \
 	bstring.h \
 	crypt.h \
@@ -2111,23 +2112,55 @@ AC_COMPILE_IFELSE(
 CFLAGS="$SAVED_CFLAGS"
 AC_SUBST([PICFLAG])
 
-AC_CACHE_CHECK([for the asynchronous resolver API], [ac_cv_have_asr], [
-	AC_LINK_IFELSE([AC_LANG_PROGRAM([[
+use_asr=auto
+AC_ARG_WITH([asr],
+	[  --with-asr              Enable asynchronous resolver support (auto|yes|no)],
+	[
+		case "$withval" in
+		auto|yes|no)
+			use_asr="$withval"
+			;;
+		*)
+			AC_MSG_ERROR([Invalid --with-asr option: $withval (expected auto, yes or no)])
+			;;
+		esac
+	]
+)
+rm -f "$COMPATINCLUDESDIR/asr.h"
+LIBASR=""
+ASR_MSG="no"
+if test "x$use_asr" != "xno"; then
+	AC_CACHE_CHECK([for the OpenBSD asynchronous resolver API], [ac_cv_have_asr], [
+		AC_LINK_IFELSE([AC_LANG_PROGRAM([[
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <netdb.h>
 #include <asr.h>
-	]], [[
-		struct asr_query *q;
-		struct asr_result ar;
-		q = getaddrinfo_async("localhost", "22", 0, 0);
-		if (q != 0 && asr_run(q, &ar) == 0)
-			asr_abort(q);
-	]])], [ac_cv_have_asr=yes], [ac_cv_have_asr=no])
-])
-if test "x$ac_cv_have_asr" = "xyes"; then
-	AC_DEFINE([WITH_ASR], [1], [Use the asynchronous resolver API])
+		]], [[
+			struct asr_query *q;
+			struct asr_result ar;
+			q = getaddrinfo_async("localhost", "22", 0, 0);
+			if (q != 0 && asr_run(q, &ar) == 0)
+				asr_abort(q);
+		]])], [ac_cv_have_asr=yes], [ac_cv_have_asr=no])
+	])
+	AC_MSG_CHECKING([whether the ASR API will be used])
+	if test "x$ac_cv_have_asr" = "xyes"; then
+		AC_DEFINE([WITH_ASR], [1], [Use the asynchronous resolver API])
+		ASR_MSG="yes (system)"
+	elif test "x$use_asr" = "xyes"; then
+		AC_DEFINE([WITH_ASR], [1], [Use the asynchronous resolver API])
+		AC_DEFINE([WITH_LIBASR], [1], [Use bundled libasr])
+		COMPATINCLUDES="$COMPATINCLUDESDIR"
+		mkdir -p "$COMPATINCLUDES"
+		echo '#include "openbsd-compat/libasr/asr.h"' >"$COMPATINCLUDES/asr.h"
+		mkdir -p openbsd-compat/libasr
+		LIBASR='$(LIBASR_OBJS)'
+		ASR_MSG="yes (bundled)"
+	fi
+	AC_MSG_RESULT([$ASR_MSG])
 fi
+AC_SUBST([LIBASR])
 
 dnl    Checks for library functions. Please keep in alphabetical order
 AC_CHECK_FUNCS([ \
@@ -2164,6 +2197,7 @@ AC_CHECK_FUNCS([ \
 	fchmodat \
 	fchown \
 	fchownat \
+	fgetln \
 	flock \
 	fnmatch \
 	freeaddrinfo \
@@ -2177,6 +2211,7 @@ AC_CHECK_FUNCS([ \
 	getentropy \
 	getexecpath \
 	getgrouplist \
+	getifaddrs \
 	getline \
 	getnameinfo \
 	getopt \
@@ -2193,6 +2228,7 @@ AC_CHECK_FUNCS([ \
 	inet_ntoa \
 	inet_ntop \
 	innetgr \
+	issetugid \
 	killpg \
 	llabs \
 	localtime_r \
@@ -4644,6 +4680,13 @@ AC_CHECK_MEMBER([struct sockaddr_in.sin_len],
     ]])]
 )
 
+AC_CHECK_MEMBERS([struct sockaddr.sa_len, struct sockaddr_storage.ss_len,
+	struct sockaddr_in.sin_len, struct sockaddr_in6.sin6_len], [], [], [[
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+]])
+
 AC_CACHE_CHECK([for ss_family field in struct sockaddr_storage],
 		ac_cv_have_ss_family_in_struct_ss, [
 	AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
@@ -5926,6 +5969,7 @@ echo "                 KerberosV support: $KRB5_MSG"
 echo "                   SELinux support: $SELINUX_MSG"
 echo "                   libedit support: $LIBEDIT_MSG"
 echo "                   libldns support: $LDNS_MSG"
+echo "                    libasr support: $ASR_MSG"
 echo "  Solaris process contract support: $SPC_MSG"
 echo "           Solaris project support: $SP_MSG"
 echo "         Solaris privilege support: $SPP_MSG"

@@ -105,21 +105,37 @@ PORTS=	port-aix.o \
 	port-net.o \
 	port-uw.o
 
+LIBASR_OBJS=\
+	libasr/asr.o \
+	libasr/asr_compat.o \
+	libasr/asr_debug.o \
+	libasr/asr_utils.o \
+	libasr/getaddrinfo_async.o \
+	libasr/gethostnamadr_async.o \
+	libasr/getnameinfo_async.o \
+	libasr/getnetnamadr_async.o \
+	libasr/res_search_async.o \
+	libasr/res_send_async.o
+
+LIBASR=@LIBASR@
+
 .c.o:
-	$(CC) $(CFLAGS_NOPIE) $(PICFLAG) $(CPPFLAGS) -c $<
+	$(CC) $(CFLAGS_NOPIE) $(PICFLAG) $(CPPFLAGS) -c $< -o $@
 
 all: libopenbsd-compat.a
 
 $(COMPAT): ../config.h
 $(OPENBSD): ../config.h
 $(PORTS): ../config.h
+$(LIBASR_OBJS): ../config.h
 
-libopenbsd-compat.a:  $(COMPAT) $(OPENBSD) $(PORTS)
-	$(AR) rv $@ $(COMPAT) $(OPENBSD) $(PORTS)
+libopenbsd-compat.a:  $(COMPAT) $(OPENBSD) $(PORTS) $(LIBASR)
+	rm -f $@
+	$(AR) rv $@ $(COMPAT) $(OPENBSD) $(PORTS) $(LIBASR)
 	$(RANLIB) $@
 
 clean:
-	rm -f *.o *.a core
+	rm -f *.o libasr/*.o *.a core
 
 distclean: clean
 	rm -f Makefile *~

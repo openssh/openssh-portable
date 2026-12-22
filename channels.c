@@ -378,7 +378,11 @@ free_connect_ctx(struct channel_connect *cctx)
 		if (cctx->aitop->ai_family == AF_UNIX)
 			free(cctx->aitop);
 		else
+#ifdef WITH_LIBASR
+			asr_freeaddrinfo(cctx->aitop);
+#else
 			freeaddrinfo(cctx->aitop);
+#endif
 	}
 	memset(cctx, 0, sizeof(*cctx));
 }
