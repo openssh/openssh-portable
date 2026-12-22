@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-keygen.1,v 1.263 2026/12/20 15:58:29 naddy Exp $
+.\"	$OpenBSD: ssh-keygen.1,v 1.264 2026/12/22 22:07:49 djm Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -35,7 +35,7 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd $Mdocdate: December 20 2026 $
+.Dd $Mdocdate: December 22 2026 $
 .Dt SSH-KEYGEN 1
 .Os
 .Sh NAME
@@ -174,6 +174,20 @@
 .Fl n Ar namespace
 .Fl s Ar signature_file
 .Op Fl r Ar revocation_file
+.Nm ssh-keygen
+.Fl Y Cm rawsign
+.Op Fl U
+.Op Fl m Ar format
+.Op Fl t Ar key_type
+.Fl f Ar key_file
+.Ar
+.Nm ssh-keygen
+.Fl Y Cm rawverify
+.Op Fl O Ar option
+.Op Fl t Ar key_type
+.Fl f Ar key_file
+.Fl s Ar signature_file
+.Op Ar file
 .Sh DESCRIPTION
 .Nm
 generates, manages and converts authentication keys for
@@ -822,6 +836,61 @@ The revocation file may be a KRL or a one-per-line list of public keys.
 Successful verification by an authorized signer is signalled by
 .Nm
 returning a zero exit status.
+.It Fl Y Cm rawsign
+Cryptographically sign raw data using an SSH key without wrapping the
+signature or message in the SSHSIG format.
+The signature is emitted in the raw SSH wire format.
+When signing,
+.Nm
+accepts zero or more files to sign on the command-line - if no files
+(or
+.Dq - )
+are specified then
+.Nm
+will sign data presented on standard input.
+Signatures are written to the path of the input file with
+.Dq .sig
+appended, or to standard output if the message was read from standard input.
+If
+.Fl m Cm hexdump
+is specified, the signature is formatted as a hexdump instead of raw bytes.
+The key specified via
+.Fl f
+may be an OpenSSH key file (or a public key whose private half is held in
+.Xr ssh-agent 1 ) ,
+or a raw serialized SSH private key blob.
+.Pp
+Note that
+.Fl Y Cm rawsign
+is a low-level operation intended for use by developers only;
+general signing and verification should use
+.Fl Y Cm sign
+and
+.Fl Y Cm verify
+instead.
+.It Fl Y Cm rawverify
+Verify a raw SSH wire-format signature generated using
+.Nm
+.Fl Y Cm rawsign
+against the key specified via
+.Fl f
+(either an OpenSSH public key file or a raw serialized SSH public key blob)
+and the signature file specified via
+.Fl s .
+The message to verify is read from standard input unless a file path is
+supplied on the command-line.
+Successful verification is signalled by
+.Nm
+returning a zero exit status.
+.Pp
+Note that
+.Fl Y Cm rawverify
+is a low-level operation intended for use by developers only;
+general signing and verification should use
+.Fl Y Cm sign
+and
+.Fl Y Cm verify
+instead.
 .It Fl y
 This option will read a private
 OpenSSH format file and print an OpenSSH public key to stdout.

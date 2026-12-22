@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.525 2026/12/22 00:36:22 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.526 2026/12/22 22:07:49 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -145,6 +145,7 @@ enum {
 	FMT_PEM,
 	FMT_HEXDUMP
 } convert_format = FMT_RFC4716;
+static int have_convert_format = 0;
 
 static char *key_type_name = NULL;
 
@@ -3139,6 +3140,325 @@ done:
 }
 
 static int
+rawsign_one(struct sshkey *signkey, const char *filename, int fd,
+    const char *alg, sshsig_signer *signer, void *signer_ctx)
+{
+	struct sshbuf *databuf = NULL, *sigbuf = NULL;
+	u_char *sig = NULL;
+	size_t siglen = 0;
+	int r = SSH_ERR_INTERNAL_ERROR, wfd = -1, oerrno;
+	char *wfile = NULL, *fp = NULL, *pin = NULL, *prompt = NULL;
+	FILE *wf = NULL;
+
+	if (have_convert_format && convert_format != FMT_HEXDUMP) {
+		error("Unsupported conversion format for rawsign");
+		return SSH_ERR_INVALID_ARGUMENT;
+	}
+	if (!quiet) {
+		if (fd == STDIN_FILENO)
+			fprintf(stderr, "Signing data on standard input\n");
+		else
+			fprintf(stderr, "Signing file %s\n", filename);
+	}
+	if (signer == NULL && sshkey_is_sk(signkey)) {
+		if ((signkey->sk_flags & SSH_SK_USER_VERIFICATION_REQD)) {
+			xasprintf(&prompt, "Enter PIN for %s key: ",
+			    sshkey_type(signkey));
+			if ((pin = read_passphrase(prompt,
+			    RP_ALLOW_STDIN)) == NULL)
+				fatal_f("couldn't read PIN");
+		}
+		if ((signkey->sk_flags & SSH_SK_USER_PRESENCE_REQD)) {
+			if ((fp = sshkey_fingerprint(signkey, fingerprint_hash,
+			    SSH_FP_DEFAULT)) == NULL)
+				fatal_f("fingerprint failed");
+			fprintf(stderr, "Confirm user presence for key %s %s\n",
+			    sshkey_type(signkey), fp);
+			free(fp);
+		}
+	}
+	if ((r = sshbuf_load_fd(fd, &databuf)) != 0) {
+		error_r(r, "Reading %s failed", filename);
+		goto out;
+	}
+	if (signer != NULL) {
+		r = signer(signkey, &sig, &siglen,
+		    sshbuf_ptr(databuf), sshbuf_len(databuf),
+		    alg, sk_provider, pin, 0, signer_ctx);
+	} else {
+		r = sshkey_sign(signkey, &sig, &siglen,
+		    sshbuf_ptr(databuf), sshbuf_len(databuf),
+		    alg, sk_provider, pin, 0);
+	}
+	if (r != 0) {
+		error_r(r, "Signing %s failed", filename);
+		goto out;
+	}
+	if (have_convert_format && convert_format == FMT_HEXDUMP) {
+		if ((sigbuf = sshbuf_from(sig, siglen)) == NULL) {
+			error_f("sshbuf_from failed");
+			r = SSH_ERR_ALLOC_FAIL;
+			goto out;
+		}
+	}
+
+	if (fd == STDIN_FILENO) {
+		if (sigbuf != NULL) {
+			sshbuf_dump(sigbuf, stdout);
+			if (fflush(stdout) != 0) {
+				oerrno = errno;
+				error("Cannot write to stdout: %s",
+				    strerror(errno));
+				errno = oerrno;
+				r = SSH_ERR_SYSTEM_ERROR;
+				goto out;
+			}
+		} else if (atomicio(vwrite, STDOUT_FILENO, sig, siglen) !=
+		    siglen) {
+			oerrno = errno;
+			error("Cannot write to stdout: %s", strerror(errno));
+			errno = oerrno;
+			r = SSH_ERR_SYSTEM_ERROR;
+			goto out;
+		}
+	} else {
+		xasprintf(&wfile, "%s.sig", filename);
+		if (confirm_overwrite(wfile)) {
+			if ((wfd = open(wfile, O_WRONLY|O_CREAT|O_TRUNC,
+			    0666)) == -1) {
+				oerrno = errno;
+				error("Cannot open %s: %s",
+				    wfile, strerror(errno));
+				errno = oerrno;
+				r = SSH_ERR_SYSTEM_ERROR;
+				goto out;
+			}
+			if (sigbuf != NULL) {
+				if ((wf = fdopen(wfd, "w")) == NULL) {
+					oerrno = errno;
+					error("Cannot open %s: %s",
+					    wfile, strerror(errno));
+					errno = oerrno;
+					r = SSH_ERR_SYSTEM_ERROR;
+					goto out;
+				}
+				wfd = -1;
+				sshbuf_dump(sigbuf, wf);
+				if (fclose(wf) != 0) {
+					oerrno = errno;
+					error("Cannot write to %s: %s",
+					    wfile, strerror(errno));
+					errno = oerrno;
+					wf = NULL;
+					r = SSH_ERR_SYSTEM_ERROR;
+					goto out;
+				}
+				wf = NULL;
+			} else if (atomicio(vwrite, wfd, sig, siglen) !=
+			    siglen) {
+				oerrno = errno;
+				error("Cannot write to %s: %s",
+				    wfile, strerror(errno));
+				errno = oerrno;
+				r = SSH_ERR_SYSTEM_ERROR;
+				goto out;
+			}
+			if (!quiet) {
+				fprintf(stderr, "Write signature to %s\n",
+				    wfile);
+			}
+		}
+	}
+	/* success */
+	r = 0;
+ out:
+	free(wfile);
+	free(prompt);
+	freezero(sig, siglen);
+	if (pin != NULL)
+		freezero(pin, strlen(pin));
+	sshbuf_free(sigbuf);
+	sshbuf_free(databuf);
+	if (wf != NULL)
+		fclose(wf);
+	if (wfd != -1)
+		close(wfd);
+	return r;
+}
+
+static int
+sig_rawsign(const char *keypath, const char *alg, int require_agent,
+    int argc, char **argv)
+{
+	int i, fd = -1, r, ret = -1;
+	int agent_fd = -1;
+	struct sshkey *pubkey = NULL, *privkey = NULL, *signkey = NULL;
+	struct sshbuf *kbuf = NULL;
+	sshsig_signer *signer = NULL;
+
+	/* Check file arguments. */
+	for (i = 0; i < argc; i++) {
+		if (strcmp(argv[i], "-") != 0)
+			continue;
+		if (i > 0 || argc > 1)
+			fatal("Cannot sign mix of paths and standard input");
+	}
+
+	if ((r = sshkey_load_public(keypath, &pubkey, NULL)) == 0) {
+		if ((r = ssh_get_authentication_socket(&agent_fd)) != 0) {
+			if (require_agent)
+				fatal("Couldn't get agent socket");
+			debug_r(r, "Couldn't get agent socket");
+		} else {
+			if ((r = ssh_agent_has_key(agent_fd, pubkey)) == 0)
+				signer = agent_signer;
+			else {
+				if (require_agent)
+					fatal("Couldn't find key in agent");
+				debug_r(r, "Couldn't find key in agent");
+			}
+		}
+
+		if (signer == NULL) {
+			/* Not using agent - try to load private key */
+			if ((privkey = load_sign_key(keypath, pubkey)) == NULL)
+				goto done;
+			signkey = privkey;
+		} else {
+			/* Will use key in agent */
+			signkey = pubkey;
+		}
+	} else {
+		if (require_agent) {
+			error_r(r, "Couldn't load public key %s", keypath);
+			goto done;
+		}
+		/* Fall back to raw serialized wire-format private key blob */
+		if ((r = sshbuf_load_file(keypath, &kbuf)) != 0 ||
+		    (r = sshkey_private_deserialize(kbuf, &privkey)) != 0 ||
+		    sshbuf_len(kbuf) != 0) {
+			error_r(sshbuf_len(kbuf) != 0 ?
+			    SSH_ERR_INVALID_FORMAT : r,
+			    "Couldn't load key %s", keypath);
+			goto done;
+		}
+		signkey = privkey;
+	}
+
+	if (argc == 0) {
+		if ((r = rawsign_one(signkey, "(stdin)", STDIN_FILENO,
+		    alg, signer, &agent_fd)) != 0)
+			goto done;
+	} else {
+		for (i = 0; i < argc; i++) {
+			if (strcmp(argv[i], "-") == 0)
+				fd = STDIN_FILENO;
+			else if ((fd = open(argv[i], O_RDONLY)) == -1) {
+				error("Cannot open %s for signing: %s",
+				    argv[i], strerror(errno));
+				goto done;
+			}
+			if ((r = rawsign_one(signkey, argv[i], fd, alg,
+			    signer, &agent_fd)) != 0)
+				goto done;
+			if (fd != STDIN_FILENO)
+				close(fd);
+			fd = -1;
+		}
+	}
+
+	ret = 0;
+ done:
+	if (fd != -1 && fd != STDIN_FILENO)
+		close(fd);
+	if (agent_fd != -1)
+		ssh_close_authentication_socket(agent_fd);
+	sshbuf_free(kbuf);
+	sshkey_free(pubkey);
+	sshkey_free(privkey);
+	return ret;
+}
+
+static int
+sig_rawverify(const char *signature, const char *keypath, const char *alg,
+    int argc, char **argv, char * const *opts, size_t nopts)
+{
+	int r, ret = -1;
+	int print_pubkey = 0;
+	struct sshbuf *sigbuf = NULL, *databuf = NULL, *kbuf = NULL;
+	struct sshkey *key = NULL;
+	struct sshkey_sig_details *sig_details = NULL;
+	char *fp = NULL;
+
+	if (argc > 1) {
+		error("Too many arguments for rawverify");
+		return -1;
+	}
+	if (sig_process_opts(opts, nopts, NULL, NULL, &print_pubkey) != 0)
+		goto done; /* error already logged */
+
+	if ((r = sshkey_load_public(keypath, &key, NULL)) != 0) {
+		/* Fall back to raw serialized wire-format public key blob */
+		if ((r = sshbuf_load_file(keypath, &kbuf)) != 0 ||
+		    (r = sshkey_fromb(kbuf, &key)) != 0) {
+			error_r(r, "Couldn't load public key %s", keypath);
+			goto done;
+		}
+	}
+	if ((r = sshbuf_load_file(signature, &sigbuf)) != 0) {
+		error_r(r, "Couldn't read signature file");
+		goto done;
+	}
+	if (argc == 0 || strcmp(argv[0], "-") == 0) {
+		if ((r = sshbuf_load_fd(STDIN_FILENO, &databuf)) != 0) {
+			error_r(r, "Couldn't read message from stdin");
+			goto done;
+		}
+	} else {
+		if ((r = sshbuf_load_file(argv[0], &databuf)) != 0) {
+			error_r(r, "Couldn't read message file %s", argv[0]);
+			goto done;
+		}
+	}
+	if ((r = sshkey_verify(key, sshbuf_ptr(sigbuf), sshbuf_len(sigbuf),
+	    sshbuf_ptr(databuf), sshbuf_len(databuf), alg, 0,
+	    &sig_details)) != 0) {
+		error_r(r, "Signature verification failed");
+		goto done;
+	}
+	/* success */
+	ret = 0;
+ done:
+	if (!quiet) {
+		if (ret == 0) {
+			if ((fp = sshkey_fingerprint(key, fingerprint_hash,
+			    SSH_FP_DEFAULT)) == NULL)
+				fatal_f("sshkey_fingerprint failed");
+			printf("Good raw signature with %s key %s\n",
+			    sshkey_type(key), fp);
+		} else {
+			printf("Could not verify signature.\n");
+		}
+	}
+	/* Print the verification key if requested */
+	if (ret == 0 && print_pubkey && key != NULL) {
+		if ((r = sshkey_write(key, stdout)) == 0)
+			fputc('\n', stdout);
+		else {
+			error_r(r, "Could not print public key.");
+			ret = -1;
+		}
+	}
+	sshbuf_free(sigbuf);
+	sshbuf_free(databuf);
+	sshbuf_free(kbuf);
+	sshkey_free(key);
+	sshkey_sig_details_free(sig_details);
+	free(fp);
+	return ret;
+}
+
+static int
 sig_find_principals(const char *signature, const char *allowed_keys,
     char * const *opts, size_t nopts)
 {
@@ -3613,7 +3933,11 @@ usage(void)
 	    "       ssh-keygen -Y check-novalidate -n namespace -s signature_file\n"
 	    "       ssh-keygen -Y sign -f key_file -n namespace file [-O option] ...\n"
 	    "       ssh-keygen -Y verify -f allowed_signers_file -I signer_identity\n"
-	    "                  -n namespace -s signature_file [-r krl_file] [-O option]\n");
+	    "                  -n namespace -s signature_file [-r krl_file] [-O option]\n"
+	    "       ssh-keygen -Y rawsign -f key_file [-U] [-m format] [-t key_type]\n"
+	    "                  [file ...]\n"
+	    "       ssh-keygen -Y rawverify -f key_file -s signature_file [-O option]\n"
+	    "                  [-t key_type] [file]\n");
 	exit(1);
 }
 
@@ -3714,6 +4038,7 @@ main(int argc, char **argv)
 			print_bubblebabble = 1;
 			break;
 		case 'm':
+			have_convert_format = 1;
 			if (strcasecmp(optarg, "RFC4716") == 0 ||
 			    strcasecmp(optarg, "ssh2") == 0) {
 				convert_format = FMT_RFC4716;
@@ -3967,6 +4292,34 @@ main(int argc, char **argv)
 			ret = sig_verify(ca_key_path, cert_principals,
 			    cert_key_id, identity_file, rr_hostname,
 			    opts, nopts);
+			goto done;
+		} else if (strcmp(sign_op, "rawsign") == 0) {
+			if (!have_identity) {
+				error("Too few arguments for rawsign: "
+				    "missing key");
+				exit(1);
+			}
+			if (nopts != 0) {
+				error("Options (-O) are not supported for "
+				    "rawsign");
+				exit(1);
+			}
+			ret = sig_rawsign(identity_file, key_type_name,
+			    prefer_agent, argc, argv);
+			goto done;
+		} else if (strcmp(sign_op, "rawverify") == 0) {
+			if (ca_key_path == NULL) {
+				error("Too few arguments for rawverify: "
+				    "missing signature file");
+				exit(1);
+			}
+			if (!have_identity) {
+				error("Too few arguments for rawverify: "
+				    "missing key");
+				exit(1);
+			}
+			ret = sig_rawverify(ca_key_path, identity_file,
+			    key_type_name, argc, argv, opts, nopts);
 			goto done;
 		}
 		error("Unsupported operation for -Y: \"%s\"", sign_op);
