@@ -107,7 +107,7 @@ done
 echo "Setting up for '$TARGETS'"
 for TARGET in $TARGETS; do
     case $TARGET in
-    default|without-openssl|without-zlib|c89)
+    default|without-openssl|without-zlib|c89|asr|libasr)
 	# nothing to do
 	;;
     clang-sanitize*)

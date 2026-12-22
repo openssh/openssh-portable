@@ -157,6 +157,9 @@ case "$config" in
 	CONFIGFLAGS="--with-kerberos5"
 	EXTRA_TESTS="gss-auth"
 	;;
+    asr|libasr)
+	CONFIGFLAGS="--with-asr"
+	;;
     libedit)
 	CONFIGFLAGS="--with-libedit"
 	;;
