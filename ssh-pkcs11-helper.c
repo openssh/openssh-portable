@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-pkcs11-helper.c,v 1.32 2026/11/26 05:37:28 djm Exp $ */
+/* $OpenBSD: ssh-pkcs11-helper.c,v 1.33 2026/12/22 00:36:22 djm Exp $ */
 /*
  * Copyright (c) 2010 Markus Friedl.  All rights reserved.
  *
@@ -99,7 +99,8 @@ process_add(void)
 		fatal_fr(r, "compose");
 	free(labels);
 	free(keys); /* keys themselves are transferred to pkcs11_keylist */
-	free(pin);
+	if (pin != NULL)
+		freezero(pin, strlen(pin));
 	send_msg(msg);
 	sshbuf_free(msg);
 }

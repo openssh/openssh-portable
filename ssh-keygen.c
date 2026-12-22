@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.524 2026/12/20 08:07:42 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.525 2026/12/22 00:36:22 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1679,7 +1679,7 @@ do_change_comment(struct passwd *pw, const char *identity_comment)
 	}
 	if (comment != NULL && strcmp(comment, new_comment) == 0) {
 		printf("No change to comment\n");
-		free(passphrase);
+		freezero(passphrase, strlen(passphrase));
 		sshkey_free(private);
 		free(comment);
 		exit(0);

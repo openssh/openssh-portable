@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-agent.c,v 1.349 2026/12/20 08:01:44 djm Exp $ */
+/* $OpenBSD: ssh-agent.c,v 1.350 2026/12/22 00:36:22 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -1759,7 +1759,8 @@ process_add_smartcard_key(SocketEntry *e)
 		free(comments[i]);
 	}
 send:
-	free(pin);
+	if (pin != NULL)
+		freezero(pin, strlen(pin));
 	free(provider);
 	free(keys);
 	free(comments);
@@ -1783,7 +1784,8 @@ process_remove_smartcard_key(SocketEntry *e)
 		error_fr(r, "parse");
 		goto send;
 	}
-	free(pin);
+	if (pin != NULL)
+		freezero(pin, strlen(pin));
 
 	if (socket_is_remote(e) && !remote_add_p11) {
 		verbose("failed PKCS#11 remove of \"%.100s\": remote removal of "

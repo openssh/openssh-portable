@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-add.c,v 1.198 2026/12/18 07:29:21 djm Exp $ */
+/* $OpenBSD: ssh-add.c,v 1.199 2026/12/22 00:36:22 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -617,7 +617,8 @@ load_resident_keys(int agent_fd, const char *skprovider, int qflag, int no_pin,
 	if ((r = sshsk_load_resident(skprovider, NULL, pin == NULL ? "" : pin,
 	    0, &srks, &nsrks)) != 0) {
 		error_r(r, "Unable to load resident keys");
-		free(pin);
+		if (pin != NULL)
+			freezero(pin, strlen(pin));
 		return r;
 	}
 	if (pin != NULL)
