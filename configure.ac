@@ -1856,8 +1856,8 @@ fi
 
 # Check whether user wants to use ldns
 LDNS_MSG="no"
-AC_ARG_WITH(ldns,
-	[  --with-ldns[[=PATH]]      Use ldns for DNSSEC support (optionally in PATH)],
+AC_ARG_WITH([experimental-ldns],
+	[  --with-experimental-ldns[[=PATH]] Use experimental ldns DNSSEC support (optionally in PATH)],
 	[
 	ldns=""
 	if test "x$withval" = "xyes" ; then
@@ -5989,5 +5989,13 @@ if test "x$no_fd_passing" = "x1" -a "x$is_cygwin" != "x1" ; then
 	echo "WARNING: support for platforms that lack file descriptor passing"
 	echo "and that also require root privileges for PTY allocation will be "
 	echo "deprecated in a future OpenSSH release."
+fi
+
+if test "x$LDNS_MSG" = "xyes" ; then
+	echo "WARNING: OpenSSH's LDNS integration allows a number of"
+	echo "configuration-dependent impersonation attacks. Support for LDNS"
+	echo "in OpenSSH remains experimental and not recommended for"
+	echo "production use until these problems are resolved."
+	echo ""
 fi
 
