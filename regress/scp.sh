@@ -1,4 +1,4 @@
-#	$OpenBSD: scp.sh,v 1.24 2026/12/18 10:33:35 djm Exp $
+#	$OpenBSD: scp.sh,v 1.25 2026/12/23 22:38:24 djm Exp $
 #	Placed in the Public Domain.
 
 tid="scp"
@@ -39,6 +39,10 @@ forest() {
 	mkdir ${DIR}/subdir
 	cp ${DATA} ${DIR}/subdir/copy
 	ln -s ${DIR}/subdir ${DIR}/subdir-sym
+
+	# Some diff -r implementations mistake the second visit to subdir
+	# for a loop. Compare against a copy with the links followed.
+	cp -RL ${DIR} ${COPY2} || fatal "copy of reference tree failed"
 }
 
 for mode in scp sftp ; do
@@ -110,21 +114,21 @@ for mode in scp sftp ; do
 	verbose "$tag: recursive local dir to remote dir"
 	forest
 	$SCP $scpopts -r ${DIR} somehost:${DIR2} || fail "copy failed"
-	diff ${DIFFOPT} ${DIR} ${DIR2} || fail "corrupted copy"
+	diff ${DIFFOPT} ${COPY2} ${DIR2} || fail "corrupted copy"
 
 	verbose "$tag: recursive local dir to local dir"
 	forest
 	rm -rf ${DIR2}
 	cp ${DATA} ${DIR}/copy
 	$SCP $scpopts -r ${DIR} ${DIR2} || fail "copy failed"
-	diff ${DIFFOPT} ${DIR} ${DIR2} || fail "corrupted copy"
+	diff ${DIFFOPT} ${COPY2} ${DIR2} || fail "corrupted copy"
 
 	verbose "$tag: recursive remote dir to local dir"
 	forest
 	rm -rf ${DIR2}
 	cp ${DATA} ${DIR}/copy
 	$SCP $scpopts -r somehost:${DIR} ${DIR2} || fail "copy failed"
-	diff ${DIFFOPT} ${DIR} ${DIR2} || fail "corrupted copy"
+	diff ${DIFFOPT} ${COPY2} ${DIR2} || fail "corrupted copy"
 
 	verbose "$tag: unmatched glob file local->remote"
 	scpclean
@@ -224,12 +228,12 @@ for mode in scp sftp ; do
 	verbose "$tag: recursive local .. to remote dir"
 	forest
 	$SCP $scpopts -r ${DIR}/subdir/.. somehost:${DIR2} || fail "copy failed"
-	diff ${DIFFOPT} ${DIR} ${DIR2} || fail "corrupted copy"
+	diff ${DIFFOPT} ${COPY2} ${DIR2} || fail "corrupted copy"
 
 	verbose "$tag: recursive remote .. to local dir"
 	forest
 	$SCP $scpopts -r somehost:${DIR}/subdir/.. ${DIR2} || fail "copy failed"
-	diff ${DIFFOPT} ${DIR} ${DIR2} || fail "corrupted copy"
+	diff ${DIFFOPT} ${COPY2} ${DIR2} || fail "corrupted copy"
 
 	verbose "$tag: recursive remote .* glob to local dir"
 	forest

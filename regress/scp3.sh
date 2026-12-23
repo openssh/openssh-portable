@@ -1,4 +1,4 @@
-#	$OpenBSD: scp3.sh,v 1.7 2026/11/29 10:10:20 djm Exp $
+#	$OpenBSD: scp3.sh,v 1.8 2026/12/23 22:38:24 djm Exp $
 #	Placed in the Public Domain.
 
 tid="scp3"
@@ -35,6 +35,10 @@ forest() {
 	mkdir ${DIR}/subdir
 	cp ${DATA} ${DIR}/subdir/copy
 	ln -s ${DIR}/subdir ${DIR}/subdir-sym
+
+	# Some diff -r implementations mistake the second visit to subdir
+	# for a loop. Compare against a copy with the links followed.
+	cp -RL ${DIR} ${COPY2} || fatal "copy of reference tree failed"
 }
 
 for mode in scp sftp ; do
@@ -60,8 +64,8 @@ for mode in scp sftp ; do
 	verbose "$tag: recursive remote dir to remote dir"
 	forest
 	$SCP $scpopts -3r hostA:${DIR} hostB:${DIR2} || fail "copy failed"
-	diff -r ${DIR} ${DIR2} || fail "corrupted copy"
-	diff -r ${DIR2} ${DIR} || fail "corrupted copy"
+	diff -r ${COPY2} ${DIR2} || fail "corrupted copy"
+	diff -r ${DIR2} ${COPY2} || fail "corrupted copy"
 
 	verbose "$tag: detect non-directory target"
 	scpclean
@@ -77,7 +81,7 @@ for mode in scp sftp ; do
 	forest
 	$SCP $scpopts -r hostA:${DIR}/subdir/.. hostB:${DIR2} || \
 		fail "copy failed"
-	diff ${DIFFOPT} ${DIR} ${DIR2} || fail "corrupted copy"
+	diff ${DIFFOPT} ${COPY2} ${DIR2} || fail "corrupted copy"
 
 	# Legacy scp leaves wildcard expansion to the remote shell and
 	# can't tell how many files matched.
