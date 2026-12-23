@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-keyscan.1,v 1.57 2026/12/22 12:44:38 markus Exp $
+.\"	$OpenBSD: ssh-keyscan.1,v 1.58 2026/12/23 02:39:20 danj Exp $
 .\"
 .\" Copyright 1995, 1996 by David Mazieres <dm@lcs.mit.edu>.
 .\"
@@ -6,7 +6,7 @@
 .\" permitted provided that due credit is given to the author and the
 .\" OpenBSD project by leaving this copyright notice intact.
 .\"
-.Dd $Mdocdate: December 22 2026 $
+.Dd $Mdocdate: December 23 2026 $
 .Dt SSH-KEYSCAN 1
 .Os
 .Sh NAME
@@ -170,6 +170,8 @@ The possible values are
 .Dq ecdsa-sk ,
 .Dq ecdsa384-sk ,
 .Dq ed25519-sk ,
+.Dq mldsa44-ed25519 ,
+.Dq mldsa87-p384
 or
 .Dq rsa .
 Multiple values may be specified by separating them with commas.
