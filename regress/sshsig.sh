@@ -1,10 +1,14 @@
-#	$OpenBSD: sshsig.sh,v 1.23 2026/12/15 08:44:32 djm Exp $
+#	$OpenBSD: sshsig.sh,v 1.24 2026/12/23 22:37:00 djm Exp $
 #	Placed in the Public Domain.
 
 tid="sshsig"
 
 DATA2=$OBJ/${DATANAME}.2
 cat ${DATA} ${DATA} > ${DATA2}
+RAWDATA=$OBJ/rawdata
+printf '%s' 'Was I sleeping, while the others suffered?' > ${RAWDATA}
+RAWDATA2=$OBJ/rawdata.2
+printf '%s' 'Was I sleeping, while the others suffered!' > ${RAWDATA2}
 
 rm -f $OBJ/sshsig-*.sig $OBJ/wrong-key* $OBJ/sigca-key* $OBJ/sigcrit*
 
@@ -50,6 +54,20 @@ for t in $SIGNKEYS; do
 	pubkey=${OBJ}/${keybase}.pub
 	cert=${OBJ}/${keybase}-cert.pub
 	sigfile_cert=${OBJ}/sshsig-${keybase}-cert.sig
+	rawsigfile=${OBJ}/rawsig-${keybase}.sig
+
+	trace "$tid: key type $t rawsign/rawverify"
+	${SSHKEYGEN} -q -Y rawsign -f ${OBJ}/$t < $RAWDATA > $rawsigfile || \
+		fail "rawsign using $t failed"
+	${SSHKEYGEN} -q -Y rawverify -f $pubkey -s $rawsigfile < $RAWDATA || \
+		fail "rawverify (stdin) failed for $t"
+	${SSHKEYGEN} -q -Y rawverify -f $pubkey -s $rawsigfile $RAWDATA || \
+		fail "rawverify (file) failed for $t"
+	${SSHKEYGEN} -q -Y rawverify -f $WRONG -s $rawsigfile < $RAWDATA 2>/dev/null && \
+		fail "rawverify accepted signature for $t with wrong key"
+	${SSHKEYGEN} -q -Y rawverify -f $pubkey -s $rawsigfile < $RAWDATA2 2>/dev/null && \
+		fail "rawverify accepted signature for $t with wrong data"
+	rm -f $rawsigfile
 
 	trace "$tid: key type $t check bad hashlg"
 	${SSHKEYGEN} -vvv -Y sign -f ${OBJ}/$t -n $sig_namespace \
