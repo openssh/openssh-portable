@@ -1,4 +1,4 @@
-/* $OpenBSD: dns.c,v 1.49 2026/12/01 11:05:14 djm Exp $ */
+/* $OpenBSD: dns.c,v 1.50 2026/12/23 22:01:01 djm Exp $ */
 
 /*
  * Copyright (c) 2003 Wesley Griffin. All rights reserved.
@@ -92,6 +92,12 @@ dns_read_key(uint8_t *algorithm, uint8_t *digest_type,
 		break;
 	case KEY_ED25519:
 		*algorithm = SSHFP_KEY_ED25519;
+		break;
+	case KEY_MLDSA44_ED25519:
+		*algorithm = SSHFP_KEY_MLDSA44_ED25519;
+		break;
+	case KEY_MLDSA87_P384:
+		*algorithm = SSHFP_KEY_MLDSA87_P384;
 		break;
 	default:
 		*algorithm = SSHFP_KEY_RESERVED; /* 0 */
