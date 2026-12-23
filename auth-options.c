@@ -1,4 +1,4 @@
-/* $OpenBSD: auth-options.c,v 1.106 2026/11/29 08:54:53 djm Exp $ */
+/* $OpenBSD: auth-options.c,v 1.107 2026/12/23 22:25:55 djm Exp $ */
 /*
  * Copyright (c) 2018 Damien Miller <djm@mindrot.org>
  *
@@ -311,7 +311,11 @@ handle_permit(const char **optsp, int allow_bare_port,
 		*errstrp = "invalid permission port";
 		return -1;
 	}
-	/* XXX - add streamlocal support */
+	/*
+	 * XXX - add streamlocal support? Maybe not necessary as these can
+	 *       be controlled via filesystem permissions and are not a
+	 *       shared resource like TCP listeners.
+	 */
 	free(tmp);
 	/* Record it */
 	if ((permits = recallocarray(permits, npermits, npermits + 1,
