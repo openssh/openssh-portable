@@ -1,4 +1,4 @@
-.\"	$OpenBSD: ssh-add.1,v 1.96 2026/12/19 17:01:57 naddy Exp $
+.\"	$OpenBSD: ssh-add.1,v 1.97 2026/12/23 02:42:44 danj Exp $
 .\"
 .\" Author: Tatu Ylonen <ylo@cs.hut.fi>
 .\" Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -35,7 +35,7 @@
 .\" (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 .\" THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 .\"
-.Dd $Mdocdate: December 19 2026 $
+.Dd $Mdocdate: December 23 2026 $
 .Dt SSH-ADD 1
 .Os
 .Sh NAME
@@ -66,15 +66,15 @@
 adds private key identities to the authentication agent,
 .Xr ssh-agent 1 .
 When run without arguments, it adds the files
-.Pa ~/.ssh/id_rsa ,
-.Pa ~/.ssh/id_ecdsa ,
+.Pa ~/.ssh/id_mldsa44_ed25519 ,
+.Pa ~/.ssh/id_mldsa87_p384 ,
 .Pa ~/.ssh/id_ecdsa384_sk ,
 .Pa ~/.ssh/id_ecdsa_sk ,
-.Pa ~/.ssh/id_ed25519 ,
-.Pa ~/.ssh/id_ed25519_sk
-.Pa ~/.ssh/id_mldsa44_ed25519 ,
+.Pa ~/.ssh/id_ecdsa ,
+.Pa ~/.ssh/id_ed25519_sk ,
+.Pa ~/.ssh/id_ed25519
 and
-.Pa ~/.ssh/id_mldsa87_p384 .
+.Pa ~/.ssh/id_rsa .
 After loading a private key,
 .Nm
 will try to load corresponding certificate information from the
