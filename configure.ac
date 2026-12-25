@@ -1045,6 +1045,16 @@ int main(void) { if (NSVersionOfRunTimeLibrary("System") >= (60 << 16))
 	    ])
 	AC_CHECK_HEADERS([linux/seccomp.h linux/filter.h linux/audit.h], [],
 	    [], [#include <linux/types.h>])
+	AC_MSG_CHECKING([for Linux Landlock])
+	AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
+#include <sys/syscall.h>
+#include <linux/landlock.h>
+	]], [[ return LANDLOCK_ACCESS_FS_REFER == __NR_landlock_restrict_self; ]])],
+		[ AC_MSG_RESULT([yes])
+		  AC_DEFINE([LINUX_LANDLOCK], [1],
+			[Use Linux Landlock to implement parts of pledge(2)])
+		], [ AC_MSG_RESULT([no])
+	])
 	# Obtain MIPS ABI
 	case "$host" in
 	mips*)

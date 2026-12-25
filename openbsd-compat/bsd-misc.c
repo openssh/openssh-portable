@@ -402,7 +402,8 @@ getpgid(pid_t pid)
 }
 #endif
 
-#ifndef HAVE_PLEDGE
+/* See port-linux-pledge.c for Linux */
+#if !defined(HAVE_PLEDGE) && !defined(LINUX_LANDLOCK)
 int
 pledge(const char *promises, const char *execpromises)
 {
