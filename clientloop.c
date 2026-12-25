@@ -956,6 +956,23 @@ can_update_hostkeys(void)
 	return 1;
 }
 
+/*
+ * The sockets of Unix domain forwarding listeners are removed when they are
+ * closed.
+ */
+static int
+have_streamlocal_listener(void)
+{
+	int i;
+
+	for (i = 0; i < options.num_local_forwards; i++) {
+		if (options.local_forwards[i].listen_path != NULL)
+			return 1;
+	}
+	/* These can also be added from the command-line */
+	return options.enable_escape_commandline != 0;
+}
+
 static void
 client_repledge(void)
 {
@@ -978,10 +995,14 @@ client_repledge(void)
 	 *     but AFAIK no implementations support this. Could improve by
 	 *     forcing known_hosts to be read-only or via unveil(2).
 	 */
-	if (options.num_local_forwards != 0 ||
+	if (have_streamlocal_listener()) {
+		debug("pledge: streamlocal");
+		if (pledge("stdio rpath cpath unix inet dns proc tty",
+		    NULL) == -1)
+			fatal_f("pledge(): %s", strerror(errno));
+	} else if (options.num_local_forwards != 0 ||
 	    options.num_remote_forwards != 0 ||
-	    options.num_permitted_remote_opens != 0 ||
-	    options.enable_escape_commandline != 0) {
+	    options.num_permitted_remote_opens != 0) {
 		/* rfwd needs inet */
 		debug("pledge: network");
 		if (pledge("stdio unix inet dns proc tty", NULL) == -1)
@@ -1593,7 +1614,7 @@ client_loop(struct ssh *ssh, int have_pty, int escape_char_arg,
 		    NULL) == -1)
 			fatal_f("pledge(): %s", strerror(errno));
 
-	} else if (options.update_hostkeys) {
+	} else if (options.update_hostkeys || have_streamlocal_listener()) {
 		debug("pledge: filesystem");
 		if (pledge("stdio rpath wpath cpath unix inet dns proc tty",
 		    NULL) == -1)
