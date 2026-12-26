@@ -246,6 +246,7 @@ ask_filename(struct passwd *pw, const char *prompt)
 {
 	char buf[1024];
 	char *name = NULL;
+	int r;
 
 	if (key_type_name == NULL)
 		name = _PATH_SSH_CLIENT_ID_ED25519;
@@ -287,15 +288,20 @@ ask_filename(struct passwd *pw, const char *prompt)
 			fatal("bad key type");
 		}
 	}
-	snprintf(identity_file, sizeof(identity_file),
+	r = snprintf(identity_file, sizeof(identity_file),
 	    "%s/%s", pw->pw_dir, name);
+	if (r < 0 || (size_t)r >= sizeof(identity_file))
+		fatal("Identity filename too long");
 	printf("%s (%s): ", prompt, identity_file);
 	fflush(stdout);
 	if (fgets(buf, sizeof(buf), stdin) == NULL)
 		exit(1);
+	if (strcspn(buf, "\n") >= sizeof(buf) - 1)
+		fatal("Identity filename too long");
 	buf[strcspn(buf, "\n")] = '\0';
-	if (strcmp(buf, "") != 0)
-		strlcpy(identity_file, buf, sizeof(identity_file));
+	if (strcmp(buf, "") != 0 && strlcpy(identity_file, buf,
+	    sizeof(identity_file)) >= sizeof(identity_file))
+		fatal("Identity filename too long");
 	have_identity = 1;
 }
 
