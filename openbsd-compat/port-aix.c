@@ -67,28 +67,62 @@ static char old_registry[REGISTRY_SIZE] = "";
 
 /*
  * AIX has a "usrinfo" area where logname and other stuff is stored -
- * a few applications actually use this and die if it's not set
+ * a few applications actually use this and die if it's not set.
  *
- * NOTE: TTY= should be set, but since no one uses it and it's hard to
- * acquire due to privsep code.  We will just drop support.
+ * We preserve any preexisting key=value pairs in the UINFOX area
+ * (e.g. AUDIT_ID, TTY, security tokens), replacing only LOGNAME and NAME.
  */
 void
 aix_usrinfo(struct passwd *pw)
 {
-	u_int i;
-	size_t len;
-	char *cp;
+	char old_uinfo[UINFOXSIZ];
+	struct sshbuf *b;
+	const char *entry, *end;
+	int old_len, r;
 
-	len = sizeof("LOGNAME= NAME= ") + (2 * strlen(pw->pw_name));
-	cp = xmalloc(len);
+	if ((b = sshbuf_new()) == NULL)
+		fatal_f("sshbuf_new failed");
 
-	i = snprintf(cp, len, "LOGNAME=%s%cNAME=%s%c", pw->pw_name, '\0',
-	    pw->pw_name, '\0');
-	if (usrinfo(SETUINFO, cp, i) == -1)
+	/*
+	 * Read current UINFOX buffer to preserve preexisting attributes
+	 * such as AUDIT_ID or TTY.
+	 */
+	memset(old_uinfo, 0, sizeof(old_uinfo));
+	old_len = usrinfo(GETUINFOX, old_uinfo, sizeof(old_uinfo));
+	if (old_len < 0) {
+		debug3("AIX/UsrInfo: usrinfo GETUINFOX returned: %s",
+		    strerror(errno));
+	} else if (old_len > 0 && old_len <= (int)sizeof(old_uinfo)) {
+		entry = old_uinfo;
+		end = old_uinfo + old_len;
+		while (entry < end && *entry != '\0') {
+			size_t entry_len = strnlen(entry, end - entry);
+
+			if (entry_len == 0 || entry + entry_len >= end)
+				break;
+			/* Skip existing LOGNAME= and NAME= to replace them */
+			if (strncmp(entry, "LOGNAME=", 8) != 0 &&
+			    strncmp(entry, "NAME=", 5) != 0) {
+				if ((r = sshbuf_put(b, entry, entry_len + 1)) != 0)
+					fatal_fr(r, "sshbuf_put");
+			}
+			entry += entry_len + 1;
+		}
+	}
+
+	/* Append updated LOGNAME and NAME */
+	if ((r = sshbuf_put(b, "LOGNAME=", 8)) != 0 ||
+	    (r = sshbuf_put(b, pw->pw_name, strlen(pw->pw_name) + 1)) != 0 ||
+	    (r = sshbuf_put(b, "NAME=", 5)) != 0 ||
+	    (r = sshbuf_put(b, pw->pw_name, strlen(pw->pw_name) + 1)) != 0 ||
+	    (r = sshbuf_put_u8(b, '\0')) != 0)
+		fatal_fr(r, "sshbuf_put");
+
+	if (usrinfo(SETUINFOX, (char *)sshbuf_ptr(b), sshbuf_len(b)) == -1)
 		fatal("Couldn't set usrinfo: %s", strerror(errno));
-	debug3("AIX/UsrInfo: set len %d", i);
+	debug3("AIX/UsrInfo: set len %zu", sshbuf_len(b));
 
-	free(cp);
+	sshbuf_free(b);
 }
 
 # ifdef WITH_AIXAUTHENTICATE
