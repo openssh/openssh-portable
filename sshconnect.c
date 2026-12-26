@@ -1084,7 +1084,7 @@ check_host_key(char *hostname, const struct ssh_conn_info *cinfo,
 	HostStatus host_status = -1, ip_status = -1;
 	struct sshkey *raw_key = NULL;
 	char *ip = NULL, *host = NULL, *noport_ip = NULL;
-	char hostline[1000], *hostp, *fp, *ra;
+	char *hostline = NULL, *hostp, *fp, *ra;
 	char msg[1024];
 	const char *type, *fail_reason = NULL;
 	const struct hostkey_entry *host_found = NULL, *ip_found = NULL;
@@ -1410,7 +1410,7 @@ check_host_key(char *hostname, const struct ssh_conn_info *cinfo,
 		 * to the local known_hosts file.
 		 */
 		if (options.check_host_ip && ip_status == HOST_NEW) {
-			snprintf(hostline, sizeof(hostline), "%s,%s", host, ip);
+			xasprintf(&hostline, "%s,%s", host, ip);
 			hostp = hostline;
 			if (options.hash_known_hosts) {
 				/* Add hash of host and IP separately */
@@ -1647,6 +1647,7 @@ out:
 	sshkey_free(raw_key);
 	free(ip);
 	free(host);
+	free(hostline);
 	if (host_hostkeys != NULL)
 		free_hostkeys(host_hostkeys);
 	if (ip_hostkeys != NULL)
