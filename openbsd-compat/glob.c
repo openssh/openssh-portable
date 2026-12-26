@@ -155,6 +155,7 @@ static int	 compare_gps(const void *, const void *);
 static int	 g_Ctoc(const Char *, char *, size_t);
 static int	 g_lstat(Char *, struct stat *, glob_t *);
 static DIR	*g_opendir(Char *, glob_t *);
+static struct dirent *g_readdir(void *);
 static Char	*g_strchr(const Char *, int);
 static int	 g_strncmp(const Char *, const char *, size_t);
 static int	 g_stat(Char *, struct stat *, glob_t *);
@@ -714,12 +715,6 @@ glob3(Char *pathbuf, Char *pathbuf_last, Char *pathend, Char *pathend_last,
 	int err;
 	char buf[PATH_MAX];
 
-	/*
-	 * The readdirfunc declaration can't be prototyped, because it is
-	 * assigned, below, to two functions which are prototyped in glob.h
-	 * and dirent.h as taking pointers to differently typed opaque
-	 * structures.
-	 */
 	struct dirent *(*readdirfunc)(void *);
 
 	if (pathend > pathend_last)
@@ -745,7 +740,7 @@ glob3(Char *pathbuf, Char *pathbuf_last, Char *pathend, Char *pathend_last,
 	if (pglob->gl_flags & GLOB_ALTDIRFUNC)
 		readdirfunc = pglob->gl_readdir;
 	else
-		readdirfunc = (struct dirent *(*)(void *))readdir;
+		readdirfunc = g_readdir;
 	while ((dp = (*readdirfunc)(dirp))) {
 		u_char *sc;
 		Char *dc;
@@ -823,7 +818,7 @@ globextend(const Char *path, glob_t *pglob, struct glob_lim *limitp,
 			if (pglob->gl_pathv && pglob->gl_pathv[i])
 				free(pglob->gl_pathv[i]);
 			if ((pglob->gl_flags & GLOB_KEEPSTAT) != 0 &&
-			    pglob->gl_pathv && pglob->gl_pathv[i])
+			    pglob->gl_statv && pglob->gl_statv[i])
 				free(pglob->gl_statv[i]);
 		}
 		free(pglob->gl_pathv);
@@ -858,7 +853,10 @@ globextend(const Char *path, glob_t *pglob, struct glob_lim *limitp,
 		if (sb == NULL)
 			statv[pglob->gl_offs + pglob->gl_pathc] = NULL;
 		else {
-			limitp->glim_malloc += sizeof(**statv);
+			if (limitp->glim_malloc > SIZE_MAX - sizeof(**statv))
+				limitp->glim_malloc = SIZE_MAX;
+			else
+				limitp->glim_malloc += sizeof(**statv);
 			if ((pglob->gl_flags & GLOB_LIMIT) &&
 			    limitp->glim_malloc >= GLOB_LIMIT_MALLOC) {
 				errno = 0;
@@ -876,7 +874,10 @@ globextend(const Char *path, glob_t *pglob, struct glob_lim *limitp,
 	for (p = path; *p++;)
 		;
 	len = (size_t)(p - path);
-	limitp->glim_malloc += len;
+	if (len > SIZE_MAX - limitp->glim_malloc)
+		limitp->glim_malloc = SIZE_MAX;
+	else
+		limitp->glim_malloc += len;
 	if ((copy = malloc(len)) != NULL) {
 		if (g_Ctoc(path, copy, len)) {
 			free(copy);
@@ -887,8 +888,8 @@ globextend(const Char *path, glob_t *pglob, struct glob_lim *limitp,
 	pathv[pglob->gl_offs + pglob->gl_pathc] = NULL;
 
 	if ((pglob->gl_flags & GLOB_LIMIT) &&
-	    (newn * sizeof(*pathv)) + limitp->glim_malloc >
-	    GLOB_LIMIT_MALLOC) {
+	    (limitp->glim_malloc > GLOB_LIMIT_MALLOC ||
+	    (newn * sizeof(*pathv)) > GLOB_LIMIT_MALLOC - limitp->glim_malloc)) {
 		errno = 0;
 		return(GLOB_NOSPACE);
 	}
@@ -993,7 +994,7 @@ globfree(glob_t *pglob)
 	}
 	if (pglob->gl_statv != NULL) {
 		for (i = 0; i < pglob->gl_pathc; i++) {
-			free(pglob->gl_statv[i]);
+			free(pglob->gl_statv[pglob->gl_offs + i]);
 		}
 		free(pglob->gl_statv);
 		pglob->gl_statv = NULL;
@@ -1016,6 +1017,12 @@ g_opendir(Char *str, glob_t *pglob)
 		return((*pglob->gl_opendir)(buf));
 
 	return(opendir(buf));
+}
+
+static struct dirent *
+g_readdir(void *dirp)
+{
+	return(readdir((DIR *)dirp));
 }
 
 static int
