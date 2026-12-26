@@ -1622,6 +1622,7 @@ static void
 do_change_comment(struct passwd *pw, const char *identity_comment)
 {
 	char new_comment[KEY_COMMENT_MAX], *comment, *passphrase;
+	char pubkey_file[PATH_MAX];
 	struct sshkey *private;
 	struct sshkey *public;
 	struct stat st;
@@ -1629,6 +1630,9 @@ do_change_comment(struct passwd *pw, const char *identity_comment)
 
 	if (!have_identity)
 		ask_filename(pw, "Enter file in which the key is");
+	r = snprintf(pubkey_file, sizeof(pubkey_file), "%s.pub", identity_file);
+	if (r < 0 || (size_t)r >= sizeof(pubkey_file))
+		fatal("Public key filename too long");
 	if (stat(identity_file, &st) == -1)
 		fatal("%s: %s", identity_file, strerror(errno));
 	if ((r = sshkey_load_private(identity_file, "",
@@ -1701,9 +1705,8 @@ do_change_comment(struct passwd *pw, const char *identity_comment)
 		fatal_fr(r, "sshkey_from_private");
 	sshkey_free(private);
 
-	strlcat(identity_file, ".pub", sizeof(identity_file));
-	if ((r = sshkey_save_public(public, identity_file, new_comment)) != 0)
-		fatal_r(r, "Unable to save public key to %s", identity_file);
+	if ((r = sshkey_save_public(public, pubkey_file, new_comment)) != 0)
+		fatal_r(r, "Unable to save public key to %s", pubkey_file);
 	sshkey_free(public);
 	free(comment);
 
@@ -3949,6 +3952,7 @@ main(int argc, char **argv)
 {
 	char comment[KEY_COMMENT_MAX], *passphrase = NULL;
 	char *rr_hostname = NULL, *ep, *fp, *ra;
+	char pubkey_file[PATH_MAX];
 	struct sshkey *private = NULL, *public = NULL;
 	struct passwd *pw;
 	int ret = 0, r, opt, type;
@@ -4562,6 +4566,9 @@ main(int argc, char **argv)
 
 	if (!have_identity)
 		ask_filename(pw, "Enter file in which to save the key");
+	r = snprintf(pubkey_file, sizeof(pubkey_file), "%s.pub", identity_file);
+	if (r < 0 || (size_t)r >= sizeof(pubkey_file))
+		fatal("Public key filename too long");
 
 	/* Create ~/.ssh directory if it doesn't already exist. */
 	hostfile_create_user_ssh_dir(identity_file, !quiet);
@@ -4596,9 +4603,8 @@ main(int argc, char **argv)
 		    identity_file);
 	}
 
-	strlcat(identity_file, ".pub", sizeof(identity_file));
-	if ((r = sshkey_save_public(public, identity_file, comment)) != 0)
-		fatal_r(r, "Unable to save public key to %s", identity_file);
+	if ((r = sshkey_save_public(public, pubkey_file, comment)) != 0)
+		fatal_r(r, "Unable to save public key to %s", pubkey_file);
 
 	if (!quiet) {
 		fp = sshkey_fingerprint(public, fingerprint_hash,
@@ -4608,7 +4614,7 @@ main(int argc, char **argv)
 		if (fp == NULL || ra == NULL)
 			fatal("sshkey_fingerprint failed");
 		printf("Your public key has been saved in %s\n",
-		    identity_file);
+		    pubkey_file);
 		printf("The key fingerprint is:\n");
 		printf("%s %s\n", fp, comment);
 		printf("The key's randomart image is:\n");
