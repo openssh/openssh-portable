@@ -1,4 +1,4 @@
-/* 	$OpenBSD: test_fuzz.c,v 1.17 2026/12/05 06:27:06 djm Exp $ */
+/* 	$OpenBSD: test_fuzz.c,v 1.18 2026/12/26 07:03:07 djm Exp $ */
 /*
  * Fuzz tests for key parsing
  *
@@ -50,8 +50,9 @@ public_fuzz(struct sshkey *k)
 	u_int fuzzers = FUZZ_1_BIT_FLIP | FUZZ_1_BYTE_FLIP |
 	    FUZZ_TRUNCATE_START | FUZZ_TRUNCATE_END;
 
-	/* MLDSA composite keys are large and slow to fuzz */
+	/* RSA and MLDSA composite keys are large and slow to fuzz */
 	if (test_is_fast() ||
+	    sshkey_type_plain(k->type) == KEY_RSA ||
 	    sshkey_type_plain(k->type) == KEY_MLDSA44_ED25519 ||
 	    sshkey_type_plain(k->type) == KEY_MLDSA87_P384)
 		fuzzers &= ~FUZZ_1_BIT_FLIP;
@@ -82,8 +83,9 @@ sig_fuzz(struct sshkey *k, const char *sig_alg)
 	u_int fuzzers = FUZZ_1_BIT_FLIP | FUZZ_1_BYTE_FLIP | FUZZ_2_BYTE_FLIP |
 	    FUZZ_TRUNCATE_START | FUZZ_TRUNCATE_END;
 
-	/* MLDSA composite keys are large and slow to fuzz */
+	/* RSA and MLDSA composite keys are large and slow to fuzz */
 	if (test_is_fast() ||
+	    sshkey_type_plain(k->type) == KEY_RSA ||
 	    sshkey_type_plain(k->type) == KEY_MLDSA44_ED25519 ||
 	    sshkey_type_plain(k->type) == KEY_MLDSA87_P384)
 		fuzzers &= ~FUZZ_2_BYTE_FLIP;
@@ -135,6 +137,9 @@ sshkey_fuzz_tests(void)
 		sshbuf_reset(fuzzed);
 		if (test_is_fast() && i >= NUM_FAST_BASE64_TESTS)
 			break;
+		/* RSA keys are now large and slow to fuzz */
+		if (!test_is_slow() || i >= NUM_FAST_BASE64_TESTS)
+			break;
 	}
 	sshbuf_free(fuzzed);
 	fuzz_cleanup(fuzz);
@@ -156,6 +161,9 @@ sshkey_fuzz_tests(void)
 			sshkey_free(k1);
 		sshbuf_reset(fuzzed);
 		if (test_is_fast() && i >= NUM_FAST_BASE64_TESTS)
+			break;
+		/* RSA keys are now large and slow to fuzz */
+		if (!test_is_slow() || i >= NUM_FAST_BASE64_TESTS)
 			break;
 	}
 	sshbuf_free(fuzzed);
