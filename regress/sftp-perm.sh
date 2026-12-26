@@ -259,6 +259,18 @@ perm_test \
 	"realpath,stat,lstat" \
 	"df /"
 
+perm_test \
+	"check-file" \
+	"realpath,stat,lstat,open,read" \
+	"cksum $DATA"
+
+# A hash discloses file contents, so check-file also needs open and read
+for _op in open read; do
+	verbose "$tid: check-file with $_op denied"
+	prepare_server -P $_op
+	run_client "cksum $DATA" && fail "check-file with $_op denied succeeded"
+done
+
 # XXX need good tests for:
 # fstat
 # fsetstat
