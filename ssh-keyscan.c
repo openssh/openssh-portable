@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keyscan.c,v 1.181 2026/12/22 12:44:38 markus Exp $ */
+/* $OpenBSD: ssh-keyscan.c,v 1.182 2026/12/26 02:46:27 djm Exp $ */
 /*
  * Copyright 1995, 1996 by David Mazieres <dm@lcs.mit.edu>.
  *
@@ -31,6 +31,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "xmalloc.h"
