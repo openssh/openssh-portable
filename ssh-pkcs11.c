@@ -1278,7 +1278,7 @@ pkcs11_fetch_x509_pubkey(struct pkcs11_provider *p, CK_ULONG slotidx,
 	CK_RV			 rv;
 	X509			*x509 = NULL;
 	X509_NAME		*x509_name = NULL;
-	EVP_PKEY		*evp;
+	EVP_PKEY		*evp = NULL;
 	RSA			*rsa = NULL;
 	EC_KEY			*ec = NULL;
 	struct sshkey		*key = NULL;
@@ -1454,6 +1454,7 @@ pkcs11_fetch_x509_pubkey(struct pkcs11_provider *p, CK_ULONG slotidx,
 	for (i = 0; i < 3; i++)
 		free(cert_attr[i].pValue);
 	X509_free(x509);
+	EVP_PKEY_free(evp);
 	RSA_free(rsa);
 	EC_KEY_free(ec);
 	if (success != 0 || key == NULL) {
@@ -1572,11 +1573,13 @@ pkcs11_fetch_certs(struct pkcs11_provider *p, CK_ULONG slotidx,
 			if (labelsp != NULL) {
 				*labelsp = xrecallocarray(*labelsp, *nkeys,
 				    *nkeys + 1, sizeof(char *));
-				(*labelsp)[*nkeys] = xstrdup((char *)label);
+				(*labelsp)[*nkeys] = label;
+				label = NULL;
 			}
 			*nkeys = *nkeys + 1;
 			debug("have %d keys", *nkeys);
 		}
+		free(label);
 	}
 
 	ret = 0;
