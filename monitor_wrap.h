@@ -87,6 +87,10 @@ void mm_audit_event(struct ssh *, ssh_audit_event_t);
 void mm_audit_run_command(const char *);
 #endif
 
+#ifdef WITH_AIXAUTHENTICATE
+void mm_aix_record_rlogin(int);
+#endif
+
 struct Session;
 void mm_terminate(void);
 int mm_pty_allocate(int *, int *, char *, size_t);
