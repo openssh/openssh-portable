@@ -102,6 +102,13 @@ if [ $? != 0 ]; then
 	fail "stdio forwarding"
 fi
 
+trace "remove local Unix domain socket on exit"
+sock=$SSH_REGRESS_TMP/local.fwd
+${SSH} -F $OBJ/ssh_config -oExitOnForwardFailure=yes -oUpdateHostKeys=no \
+    -L "$sock:127.0.0.1:$PORT" somehost test -S "$sock" || \
+    fail "local forwarding socket not created"
+test ! -e "$sock" || fail "local forwarding socket left behind"
+
 echo "LocalForward ${base}01 127.0.0.1:$PORT" >> $OBJ/ssh_config
 echo "RemoteForward ${base}02 127.0.0.1:${base}01" >> $OBJ/ssh_config
 
