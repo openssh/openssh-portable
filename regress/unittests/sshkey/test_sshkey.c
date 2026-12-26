@@ -1,4 +1,4 @@
-/* 	$OpenBSD: test_sshkey.c,v 1.40 2026/12/19 16:43:45 markus Exp $ */
+/* 	$OpenBSD: test_sshkey.c,v 1.41 2026/12/26 07:01:48 djm Exp $ */
 /*
  * Regress test for sshkey.h key management API
  *
@@ -326,18 +326,18 @@ sshkey_tests(void)
 	TEST_START("generate KEY_RSA");
 	ASSERT_INT_EQ(sshkey_generate(KEY_RSA, 767, &kr),
 	    SSH_ERR_KEY_LENGTH);
-	ASSERT_INT_EQ(sshkey_generate(KEY_RSA, 1024, &kr), 0);
+	ASSERT_INT_EQ(sshkey_generate(KEY_RSA, 3072, &kr), 0);
 	ASSERT_PTR_NE(kr, NULL);
 	ASSERT_PTR_NE(EVP_PKEY_get0_RSA(kr->pkey), NULL);
 	ASSERT_PTR_NE(rsa_n(kr), NULL);
 	ASSERT_PTR_NE(rsa_e(kr), NULL);
 	ASSERT_PTR_NE(rsa_p(kr), NULL);
-	ASSERT_INT_EQ(BN_num_bits(rsa_n(kr)), 1024);
+	ASSERT_INT_EQ(BN_num_bits(rsa_n(kr)), 3072);
 	TEST_DONE();
 
 
 	TEST_START("generate KEY_ECDSA");
-	ASSERT_INT_EQ(sshkey_generate(KEY_ECDSA, 256, &ke), 0);
+	ASSERT_INT_EQ(sshkey_generate(KEY_ECDSA, 384, &ke), 0);
 	ASSERT_PTR_NE(ke, NULL);
 	ASSERT_PTR_NE(EVP_PKEY_get0_EC_KEY(ke->pkey), NULL);
 	ASSERT_PTR_NE(EC_KEY_get0_public_key(EVP_PKEY_get0_EC_KEY(ke->pkey)),
@@ -484,11 +484,11 @@ sshkey_tests(void)
 	TEST_DONE();
 
 	TEST_START("equal different keys");
-	ASSERT_INT_EQ(sshkey_generate(KEY_RSA, 1024, &k1), 0);
+	ASSERT_INT_EQ(sshkey_generate(KEY_RSA, 3072, &k1), 0);
 	ASSERT_INT_EQ(sshkey_equal(kr, k1), 0);
 	sshkey_free(k1);
 	k1 = NULL;
-	ASSERT_INT_EQ(sshkey_generate(KEY_ECDSA, 256, &k1), 0);
+	ASSERT_INT_EQ(sshkey_generate(KEY_ECDSA, 384, &k1), 0);
 	ASSERT_INT_EQ(sshkey_equal(ke, k1), 0);
 	sshkey_free(k1);
 	k1 = NULL;
@@ -739,11 +739,12 @@ sshkey_tests(void)
 	TEST_DONE();
 
 	TEST_START("RSA length check on certificate CA key");
-	/* non-RSA key certified by a 1024 bit RSA CA */
+	/* non-RSA key certified by a 3072 bit RSA CA */
 	ASSERT_INT_EQ(sshkey_load_public(test_data_file("ed25519_1.pub"),
 	    &k1, NULL), 0);
 	k2 = get_private("rsa_1");
-	ASSERT_INT_EQ(sshkey_check_rsa_length(k2, 2048), SSH_ERR_KEY_LENGTH);
+	ASSERT_INT_EQ(sshkey_check_rsa_length(k2, 3072), 0);
+	ASSERT_INT_EQ(sshkey_check_rsa_length(k2, 4096), SSH_ERR_KEY_LENGTH);
 	ASSERT_INT_EQ(sshkey_to_certified(k1), 0);
 	ASSERT_PTR_NE(k1->cert, NULL);
 	k1->cert->type = SSH2_CERT_TYPE_USER;
@@ -757,8 +758,8 @@ sshkey_tests(void)
 	ASSERT_INT_EQ(sshkey_putb(k1, b), 0);
 	ASSERT_INT_EQ(sshkey_from_blob(sshbuf_ptr(b), sshbuf_len(b), &k3), 0);
 	ASSERT_INT_EQ(sshkey_check_rsa_length(k3, 0), 0);
-	ASSERT_INT_EQ(sshkey_check_rsa_length(k3, 1024), 0);
-	ASSERT_INT_EQ(sshkey_check_rsa_length(k3, 2048), SSH_ERR_KEY_LENGTH);
+	ASSERT_INT_EQ(sshkey_check_rsa_length(k3, 3072), 0);
+	ASSERT_INT_EQ(sshkey_check_rsa_length(k3, 4096), SSH_ERR_KEY_LENGTH);
 	sshkey_free(k1);
 	sshkey_free(k2);
 	sshkey_free(k3);
@@ -908,18 +909,18 @@ sshkey_benchmarks(void)
 	struct sshkey *k = NULL;
 
 #ifdef WITH_OPENSSL
-	BENCH_START("generate RSA-1024");
+	BENCH_START("generate RSA-3072");
 	TEST_START("generate KEY_RSA");
-	ASSERT_INT_EQ(sshkey_generate(KEY_RSA, 1024, &k), 0);
+	ASSERT_INT_EQ(sshkey_generate(KEY_RSA, 3072, &k), 0);
 	ASSERT_PTR_NE(k, NULL);
 	sshkey_free(k);
 	k = NULL;
 	TEST_DONE();
 	BENCH_FINISH("keys");
 
-	BENCH_START("generate RSA-2048");
+	BENCH_START("generate RSA-4096");
 	TEST_START("generate KEY_RSA");
-	ASSERT_INT_EQ(sshkey_generate(KEY_RSA, 2048, &k), 0);
+	ASSERT_INT_EQ(sshkey_generate(KEY_RSA, 4096, &k), 0);
 	ASSERT_PTR_NE(k, NULL);
 	sshkey_free(k);
 	k = NULL;
@@ -985,12 +986,12 @@ sshkey_benchmarks(void)
 
 #ifdef WITH_OPENSSL
 	/* sign */
-	signature_benchmark("RSA-1024/SHA1", KEY_RSA, 1024, "ssh-rsa", 0);
-	signature_benchmark("RSA-1024/SHA256", KEY_RSA, 1024, "rsa-sha2-256", 0);
-	signature_benchmark("RSA-1024/SHA512", KEY_RSA, 1024, "rsa-sha2-512", 0);
-	signature_benchmark("RSA-2048/SHA1", KEY_RSA, 2048, "ssh-rsa", 0);
-	signature_benchmark("RSA-2048/SHA256", KEY_RSA, 2048, "rsa-sha2-256", 0);
-	signature_benchmark("RSA-2048/SHA512", KEY_RSA, 2048, "rsa-sha2-512", 0);
+	signature_benchmark("RSA-3072/SHA1", KEY_RSA, 3072, "ssh-rsa", 0);
+	signature_benchmark("RSA-3072/SHA256", KEY_RSA, 3072, "rsa-sha2-256", 0);
+	signature_benchmark("RSA-3072/SHA512", KEY_RSA, 3072, "rsa-sha2-512", 0);
+	signature_benchmark("RSA-4096/SHA1", KEY_RSA, 4096, "ssh-rsa", 0);
+	signature_benchmark("RSA-4096/SHA256", KEY_RSA, 4096, "rsa-sha2-256", 0);
+	signature_benchmark("RSA-4096/SHA512", KEY_RSA, 4096, "rsa-sha2-512", 0);
 	signature_benchmark("ECDSA-256", KEY_ECDSA, 256, NULL, 0);
 	signature_benchmark("ECDSA-384", KEY_ECDSA, 384, NULL, 0);
 	signature_benchmark("ECDSA-521", KEY_ECDSA, 521, NULL, 0);
@@ -999,12 +1000,12 @@ sshkey_benchmarks(void)
 	signature_benchmark("MLDSA87-P384", KEY_MLDSA87_P384, 0, NULL, 0);
 
 	/* verify */
-	signature_benchmark("RSA-1024/SHA1", KEY_RSA, 1024, "ssh-rsa", 1);
-	signature_benchmark("RSA-1024/SHA256", KEY_RSA, 1024, "rsa-sha2-256", 1);
-	signature_benchmark("RSA-1024/SHA512", KEY_RSA, 1024, "rsa-sha2-512", 1);
-	signature_benchmark("RSA-2048/SHA1", KEY_RSA, 2048, "ssh-rsa", 1);
-	signature_benchmark("RSA-2048/SHA256", KEY_RSA, 2048, "rsa-sha2-256", 1);
-	signature_benchmark("RSA-2048/SHA512", KEY_RSA, 2048, "rsa-sha2-512", 1);
+	signature_benchmark("RSA-3072/SHA1", KEY_RSA, 3072, "ssh-rsa", 1);
+	signature_benchmark("RSA-3072/SHA256", KEY_RSA, 3072, "rsa-sha2-256", 1);
+	signature_benchmark("RSA-3072/SHA512", KEY_RSA, 3072, "rsa-sha2-512", 1);
+	signature_benchmark("RSA-4096/SHA1", KEY_RSA, 4096, "ssh-rsa", 1);
+	signature_benchmark("RSA-4096/SHA256", KEY_RSA, 4096, "rsa-sha2-256", 1);
+	signature_benchmark("RSA-4096/SHA512", KEY_RSA, 4096, "rsa-sha2-512", 1);
 	signature_benchmark("ECDSA-256", KEY_ECDSA, 256, NULL, 1);
 	signature_benchmark("ECDSA-384", KEY_ECDSA, 384, NULL, 1);
 	signature_benchmark("ECDSA-521", KEY_ECDSA, 521, NULL, 1);

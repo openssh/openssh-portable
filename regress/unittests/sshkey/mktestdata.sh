@@ -1,5 +1,5 @@
 #!/bin/sh
-# $OpenBSD: mktestdata.sh,v 1.16 2026/12/05 23:47:47 djm Exp $
+# $OpenBSD: mktestdata.sh,v 1.17 2026/12/26 07:01:48 djm Exp $
 
 PW=mekmitasdigoat
 
@@ -68,8 +68,8 @@ rm -f ecdsa_sk1_pw ecdsa384_sk1_pw ed25519_sk1_pw
 rm -f rsa_n_pw ecdsa_n_pw
 rm -f pw *.pub *.bn.* *.param.* *.fp *.fp.bb
 
-ssh-keygen -t rsa -b 1024 -C "RSA test key #1" -N "" -f rsa_1 -m PEM
-ssh-keygen -t ecdsa -b 256 -C "ECDSA test key #1" -N "" -f ecdsa_1 -m PEM
+ssh-keygen -t rsa -b 3072 -C "RSA test key #1" -N "" -f rsa_1 -m PEM
+ssh-keygen -t ecdsa -b 384 -C "ECDSA test key #1" -N "" -f ecdsa_1 -m PEM
 ssh-keygen -t ed25519 -C "ED25519 test key #1" -N "" -f ed25519_1
 ssh-keygen -t ssh-mldsa44-ed25519 -C "MLDSA44-ED25519 test key #1" -N "" -f mldsa44_ed25519_1
 ssh-keygen -t ssh-mldsa87-p384 -C "MLDSA87-P384 test key #1" -N "" -f mldsa87_p384_1
@@ -81,7 +81,7 @@ ssh-keygen -w "$SK_DUMMY" -t ed25519-sk -C "ED25519-SK test key #1" \
     -N "" -f ed25519_sk1
 
 
-ssh-keygen -t rsa -b 2048 -C "RSA test key #2" -N "" -f rsa_2 -m PEM
+ssh-keygen -t rsa -b 4096 -C "RSA test key #2" -N "" -f rsa_2 -m PEM
 ssh-keygen -t ecdsa -b 521 -C "ECDSA test key #2" -N "" -f ecdsa_2 -m PEM
 ssh-keygen -t ed25519 -C "ED25519 test key #2" -N "" -f ed25519_2
 ssh-keygen -t ssh-mldsa44-ed25519 -C "MLDSA44-ED25519 test key #2" -N "" -f mldsa44_ed25519_2
