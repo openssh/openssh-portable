@@ -97,7 +97,11 @@ ssh_get_authentication_socket_path(const char *authsocket, int *fdp)
 	debug3_f("path '%s'", authsocket);
 	memset(&sunaddr, 0, sizeof(sunaddr));
 	sunaddr.sun_family = AF_UNIX;
-	strlcpy(sunaddr.sun_path, authsocket, sizeof(sunaddr.sun_path));
+	if (strlcpy(sunaddr.sun_path, authsocket,
+	    sizeof(sunaddr.sun_path)) >= sizeof(sunaddr.sun_path)) {
+		errno = ENAMETOOLONG;
+		return SSH_ERR_SYSTEM_ERROR;
+	}
 
 	if ((sock = socket(AF_UNIX, SOCK_STREAM, 0)) == -1)
 		return SSH_ERR_SYSTEM_ERROR;

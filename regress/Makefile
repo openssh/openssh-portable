@@ -45,6 +45,7 @@ LTESTS= 	connect \
 		login-timeout \
 		agent \
 		agent-getpeereid \
+		agent-longpath \
 		agent-timeout \
 		agent-ptrace \
 		agent-subprocess \
