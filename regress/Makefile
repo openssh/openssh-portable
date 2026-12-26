@@ -54,6 +54,7 @@ LTESTS= 	connect \
 		keygen-convert \
 		keygen-knownhosts \
 		keygen-moduli \
+		keygen-longpubpath \
 		keygen-sshfp \
 		key-options \
 		scp \
