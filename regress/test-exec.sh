@@ -1,4 +1,4 @@
-#	$OpenBSD: test-exec.sh,v 1.139 2025/12/22 01:31:07 djm Exp $
+#	$OpenBSD: test-exec.sh,v 1.140 2026/12/26 06:24:40 djm Exp $
 #	Placed in the Public Domain.
 
 #SUDO=sudo
@@ -537,9 +537,6 @@ start_debug_log ()
 
 save_debug_log ()
 {
-	testname=`echo $tid | tr ' ' _`
-	tarname="$OBJ/failed-$testname-logs.tar"
-
 	for logfile in $TEST_SSH_LOGDIR $TEST_REGRESS_LOGFILE \
 	    $TEST_SSH_LOGFILE $TEST_SSHD_LOGFILE; do
 		if [ ! -z "$SUDO" ]; then
@@ -551,7 +548,6 @@ save_debug_log ()
 	echo $@ >>$TEST_REGRESS_LOGFILE
 	echo $@ >>$TEST_SSH_LOGFILE
 	echo $@ >>$TEST_SSHD_LOGFILE
-	echo "Saving debug logs to $tarname" >>$TEST_REGRESS_LOGFILE
 	(cat $TEST_REGRESS_LOGFILE; echo) >>$OBJ/failed-regress.log
 	(cat $TEST_SSH_LOGFILE; echo) >>$OBJ/failed-ssh.log
 	(cat $TEST_SSHD_LOGFILE; echo) >>$OBJ/failed-sshd.log
