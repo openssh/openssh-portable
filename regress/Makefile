@@ -65,6 +65,7 @@ LTESTS= 	connect \
 		sftp-badcmds \
 		sftp-batch \
 		sftp-glob \
+		sftp-longname \
 		sftp-perm \
 		sftp-resume \
 		sftp-uri \
