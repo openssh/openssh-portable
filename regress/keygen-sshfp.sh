@@ -1,4 +1,4 @@
-#	$OpenBSD: keygen-sshfp.sh,v 1.3 2023/02/10 05:06:03 djm Exp $
+#	$OpenBSD: keygen-sshfp.sh,v 1.4 2026/12/27 08:58:14 markus Exp $
 #	Placed in the Public Domain.
 
 tid="keygen-sshfp"
@@ -37,12 +37,12 @@ fi
 
 if ${SSH} -Q key-plain | grep ssh-rsa >/dev/null; then
 	fp=`${SSHKEYGEN} -r test -f ${SRC}/rsa_openssh.pub | awk '$5=="1"{print $6}'`
-	if [ "$fp" != "99c79cc09f5f81069cc017cdf9552cfc94b3b929" ]; then
+	if [ "$fp" != "07f2aeedccd31a2a1c2a96435f61ba5bf72e757c" ]; then
 		fail "keygen fingerprint sha1"
 	fi
 	fp=`${SSHKEYGEN} -r test -f ${SRC}/rsa_openssh.pub | awk '$5=="2"{print $6}'`
 	if [ "$fp" != \
-	    "e30d6b9eb7a4de495324e4d5870b8220577993ea6af417e8e4a4f1c5bf01a9b6" ]; then
+	    "9cc570336e0711af262f562527d1b5430219f0c58d86e40470d24464fc2e5055" ]; then
 		fail "keygen fingerprint sha256"
 	fi
 fi
