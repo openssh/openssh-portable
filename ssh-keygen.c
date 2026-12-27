@@ -1,4 +1,4 @@
-/* $OpenBSD: ssh-keygen.c,v 1.526 2026/12/22 22:07:49 djm Exp $ */
+/* $OpenBSD: ssh-keygen.c,v 1.527 2026/12/27 12:15:30 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1994 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -4436,6 +4436,12 @@ main(int argc, char **argv)
 			    print_generic, opts, nopts);
 			n += do_print_resource_record(pw,
 			    _PATH_HOST_ED25519_KEY_FILE, rr_hostname,
+			    print_generic, opts, nopts);
+			n += do_print_resource_record(pw,
+			    _PATH_HOST_MLDSA44_ED25519_KEY_FILE, rr_hostname,
+			    print_generic, opts, nopts);
+			n += do_print_resource_record(pw,
+			    _PATH_HOST_MLDSA87_P384_KEY_FILE, rr_hostname,
 			    print_generic, opts, nopts);
 			if (n == 0)
 				fatal("no keys found.");
