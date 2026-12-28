@@ -285,7 +285,7 @@ case "${TARGET_HOST}" in
 	TEST_TARGET="t-exec"
 	SKIP_LTESTS="rekey sftp"
 	# Old AIX's cp does not have '-L'
-	SKIP_LTESTS="$SKIP_LTESTS scp"
+	SKIP_LTESTS="$SKIP_LTESTS scp scp3"
 	;;
     dfly58*|dfly60*)
 	# scp 3-way connection hangs on these so skip until sorted.
