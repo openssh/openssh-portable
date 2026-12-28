@@ -1,4 +1,4 @@
-/* $OpenBSD: channels.c,v 1.503 2026/12/21 05:43:06 djm Exp $ */
+/* $OpenBSD: channels.c,v 1.504 2026/12/28 12:27:15 djm Exp $ */
 /*
  * Author: Tatu Ylonen <ylo@cs.hut.fi>
  * Copyright (c) 1995 Tatu Ylonen <ylo@cs.hut.fi>, Espoo, Finland
@@ -920,8 +920,7 @@ channel_free(struct ssh *ssh, Channel *c)
 			continue;
 		n++;
 		/* detach from mux client and prepare for closing */
-		if (c->type == SSH_CHANNEL_MUX_CLIENT &&
-		    other->type == SSH_CHANNEL_MUX_PROXY &&
+		if (other->type == SSH_CHANNEL_MUX_PROXY &&
 		    other->mux_ctx == c) {
 			other->mux_ctx = NULL;
 			other->ostate = CHAN_OUTPUT_CLOSED;
@@ -941,11 +940,9 @@ channel_free(struct ssh *ssh, Channel *c)
 	debug("channel %d: free: %s, nchannels %u", c->self,
 	    c->remote_name ? c->remote_name : "???", n);
 
-	if (c->type == SSH_CHANNEL_MUX_CLIENT) {
+	/* channels with a mux callback own their mux_ctx */
+	if (c->mux_rcb != NULL) {
 		mux_remove_remote_forwardings(ssh, c);
-		free(c->mux_ctx);
-		c->mux_ctx = NULL;
-	} else if (c->type == SSH_CHANNEL_MUX_LISTENER) {
 		free(c->mux_ctx);
 		c->mux_ctx = NULL;
 	}
