@@ -48,7 +48,7 @@ Release tarballs and release branches in git include a pre-built copy of the ``c
 
 ```
 tar zxvf openssh-X.YpZ.tar.gz
-cd openssh
+cd openssh-X.YpZ
 ./configure # [options]
 make && make tests
 ```
