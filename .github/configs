@@ -284,6 +284,8 @@ case "${TARGET_HOST}" in
 	# test run does not time out.
 	TEST_TARGET="t-exec"
 	SKIP_LTESTS="rekey sftp"
+	# Old AIX's cp does not have '-L'
+	SKIP_LTESTS="$SKIP_LTESTS scp"
 	;;
     dfly58*|dfly60*)
 	# scp 3-way connection hangs on these so skip until sorted.
