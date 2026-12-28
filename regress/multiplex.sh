@@ -1,4 +1,4 @@
-#	$OpenBSD: multiplex.sh,v 1.47 2026/12/20 08:26:25 djm Exp $
+#	$OpenBSD: multiplex.sh,v 1.48 2026/12/28 12:27:53 djm Exp $
 #	Placed in the Public Domain.
 
 tid="connection multiplexing"
@@ -130,6 +130,16 @@ for s in 0 1 4 5 44; do
 	fi
    done
 done
+
+verbose "test $tid: proxy client dropped by master"
+# A keepalive is a global request that the master refuses to relay, so the
+# master drops the proxy client before the command's output arrives. The
+# master must survive the late output.
+trace "proxy client with keepalive over multiplexed connection"
+${SSH} -F $OBJ/ssh_config -S $CTL -Oproxy -oServerAliveInterval=1 \
+    otherhost 'sleep 3; echo late output' >>$TEST_REGRESS_LOGFILE 2>&1
+${SSH} -F $OBJ/ssh_config -S $CTL otherhost 'sleep 4; exit 0' \
+    || fail "master failed after dropping proxy client"
 
 verbose "test $tid: cmd check"
 ${SSH} -F $OBJ/ssh_config -S $CTL -Ocheck otherhost >>$TEST_REGRESS_LOGFILE 2>&1 \
