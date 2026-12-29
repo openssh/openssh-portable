@@ -1,4 +1,4 @@
-%global ver 10.7p1
+%global ver 10.7p2
 %global rel 1%{?dist}
 
 # OpenSSH privilege separation requires a user & group ID
