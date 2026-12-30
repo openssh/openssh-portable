@@ -835,8 +835,9 @@ do_print_public(struct passwd *pw)
 		fprintf(stdout, " %s", comment);
 	fprintf(stdout, "\n");
 	if (sshkey_is_sk(prv)) {
-		debug("sk_application: \"%s\", sk_flags 0x%02x",
-			prv->sk_application, prv->sk_flags);
+		debug("sk_application: \"%s\", sk_flags 0x%02x, "
+		    "sk_credprotect %u", prv->sk_application, prv->sk_flags,
+		    prv->sk_credprotect);
 	}
 	sshkey_free(prv);
 	free(comment);
@@ -3792,8 +3793,9 @@ do_download_sk(const char *skprovider, const char *device)
 		if ((fp = sshkey_fingerprint(key, fingerprint_hash,
 		    SSH_FP_DEFAULT)) == NULL)
 			fatal_f("sshkey_fingerprint failed");
-		debug_f("key %zu: %s %s %s (flags 0x%02x)", i,
-		    sshkey_type(key), fp, key->sk_application, key->sk_flags);
+		debug_f("key %zu: %s %s %s (flags 0x%02x, credprotect %u)", i,
+		    sshkey_type(key), fp, key->sk_application, key->sk_flags,
+		    key->sk_credprotect);
 		ext = sk_suffix(key->sk_application,
 		    srks[i]->user_id, srks[i]->user_id_len);
 		xasprintf(&path, "id_%s_rk%s%s", ktype,

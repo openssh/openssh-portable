@@ -144,6 +144,40 @@ Both security key certificates use the following encoding for private keys:
 	string		key_handle
 	string		reserved
 
+The "reserved" field in security key private keys (including certificate
+private keys) is empty when no extensions are present, maintaining
+compatibility with earlier versions of OpenSSH. When present, it encodes
+a sequence of extension key/value pairs:
+
+	string		key[0]
+	string		value[0]
+	...
+	string		key[n]
+	string		value[n]
+
+Unrecognized extension entries are ignored during parsing and preserved
+when the private key is re-serialized.
+
+The following extension is currently defined:
+
+	"credprotect"
+
+	Records the credential's FIDO2/CTAP2.1 credProtect policy. Its
+	value is encoded as:
+
+		uint8		credprotect
+
+	Defined values correspond to the CTAP2.1 credProtect levels:
+
+		1	userVerificationOptional
+		2	userVerificationOptionalWithCredentialIDList
+		3	userVerificationRequired
+
+	When the policy is unknown or unspecified (0), the "credprotect"
+	extension MUST be omitted from "reserved". Duplicate "credprotect"
+	entries, a value length other than 1 byte, or a value of 0 are
+	rejected as invalid.
+
 During key generation, the hardware also returns attestation information
 that may be used to cryptographically prove that a given key is
 hardware-backed. Unfortunately, the protocol required for this proof is
@@ -300,6 +334,12 @@ The middleware library need only expose a handful of functions and
 numbers listed in sk-api.h. Included in the defined numbers is a
 SSH_SK_VERSION_MAJOR that should be incremented for each incompatible
 API change.
+
+struct sk_enroll_response includes a "credprotect" field (using the
+SSH_SK_CRED_PROTECT_* constants defined in sk-api.h) allowing middleware
+to report the credential's CTAP2.1 credProtect policy during enrollment
+and resident key enumeration. Adding this field incremented
+SSH_SK_VERSION_MAJOR to 0x000b0000.
 
 miscellaneous options may be passed to the middleware as a NULL-
 terminated array of pointers to struct sk_option. The middleware may
