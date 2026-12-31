@@ -1,5 +1,5 @@
 #!/bin/sh
-#       $OpenBSD: ed25519.sh,v 1.9 2026/10/14 04:35:45 djm Exp $
+#       $OpenBSD: ed25519.sh,v 1.10 2026/12/31 14:35:28 bluhm Exp $
 #       Placed in the Public Domain.
 
 set -eu
@@ -32,7 +32,7 @@ for f in LICENSE "$PRIVATE/ed25519_ref10.h" \
 done
 
 (
-	printf '/*  $OpenBSD: ed25519.sh,v 1.9 2026/10/14 04:35:45 djm Exp $ */\n\n'
+	printf '/*  $Open'; printf 'BSD$ */\n\n'
 	echo "/* Extracted from libsodium revision $LIBSODIUM_REVISION */"
 	echo
 	cat "$LIBSODIUM_DIR/LICENSE"
