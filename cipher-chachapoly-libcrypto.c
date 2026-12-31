@@ -23,6 +23,7 @@
 #if defined(HAVE_EVP_CHACHA20) && !defined(HAVE_BROKEN_CHACHA20)
 
 #include <sys/types.h>
+#include <limits.h>
 #include <string.h>
 #include <stdio.h>  /* needed for misc.h */
 
@@ -86,6 +87,11 @@ chachapoly_crypt(struct chachapoly_ctx *ctx, u_int seqnr, u_char *dest,
 	u_char seqbuf[16]; /* layout: u64 counter || u64 seqno */
 	int r = SSH_ERR_INTERNAL_ERROR;
 	u_char expected_tag[POLY1305_TAGLEN], poly_key[POLY1305_KEYLEN];
+
+	if (authlen != POLY1305_TAGLEN ||
+	    aadlen > (u_int)INT_MAX || len > (u_int)INT_MAX ||
+	    aadlen + len > UINT_MAX - POLY1305_TAGLEN)
+		return SSH_ERR_INVALID_ARGUMENT;
 
 	/*
 	 * Run ChaCha20 once to generate the Poly1305 key. The IV is the
