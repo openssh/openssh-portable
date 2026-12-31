@@ -55,6 +55,13 @@
 #include "utf8.h"
 
 #define SSH_P11_MAX_KEYID_LEN	(64 * 1024)
+/*
+ * Limit on the size of any public key or certificate attribute that we'll
+ * accept from a token. Anything bigger couldn't be passed through
+ * ssh-pkcs11-helper anyway (MAX_MSG_LENGTH in ssh-pkcs11-helper.c).
+ */
+#define SSH_P11_MAX_ATTR_LEN	(256 * 1024)
+#define SSH_P11_MAX_ATTRS	3
 
 struct pkcs11_slotinfo {
 	CK_TOKEN_INFO		token;
@@ -918,15 +925,79 @@ pkcs11_key_included(struct sshkey ***keysp, int *nkeys, struct sshkey *key)
 	return (0);
 }
 
+/*
+ * Fetch the values of 'nattr' attributes of object 'obj' into freshly
+ * allocated buffers. The first attribute (CKA_ID) may be empty, the others
+ * may not. The lengths reported by the token are checked before anything
+ * is allocated and again after the values have been retrieved, so a broken
+ * token or PKCS#11 middleware can't make us allocate excessive memory or
+ * read past the end of the buffers.
+ * Returns 0 on success. On failure, returns -1 with no buffers allocated.
+ */
+static int
+pkcs11_get_attribs(struct pkcs11_provider *p, CK_ULONG slotidx,
+    CK_OBJECT_HANDLE obj, CK_ATTRIBUTE *attr, CK_ULONG nattr)
+{
+	CK_FUNCTION_LIST	*f = p->function_list;
+	CK_SESSION_HANDLE	 session = p->slotinfo[slotidx].session;
+	CK_ULONG		 i, alloclen[SSH_P11_MAX_ATTRS];
+	CK_RV			 rv;
+
+	if (nattr > SSH_P11_MAX_ATTRS)
+		fatal_f("too many attributes %lu", (u_long)nattr);
+
+	/* figure out size of the attributes */
+	rv = f->C_GetAttributeValue(session, obj, attr, nattr);
+	if (rv != CKR_OK) {
+		error("C_GetAttributeValue failed: %lu", rv);
+		return -1;
+	}
+	for (i = 0; i < nattr; i++) {
+		if ((i > 0 && attr[i].ulValueLen == 0) ||
+		    attr[i].ulValueLen == CK_UNAVAILABLE_INFORMATION ||
+		    attr[i].ulValueLen > SSH_P11_MAX_ATTR_LEN) {
+			error("invalid length %lu for attribute 0x%lx",
+			    (u_long)attr[i].ulValueLen, (u_long)attr[i].type);
+			return -1;
+		}
+	}
+
+	/* allocate buffers for attributes */
+	for (i = 0; i < nattr; i++) {
+		alloclen[i] = attr[i].ulValueLen;
+		if (alloclen[i] > 0)
+			attr[i].pValue = xcalloc(1, alloclen[i]);
+	}
+
+	/* retrieve the attribute values */
+	rv = f->C_GetAttributeValue(session, obj, attr, nattr);
+	if (rv != CKR_OK) {
+		error("C_GetAttributeValue failed: %lu", rv);
+		goto fail;
+	}
+	for (i = 0; i < nattr; i++) {
+		if (attr[i].ulValueLen > alloclen[i]) {
+			error("attribute 0x%lx length grew from %lu to %lu",
+			    (u_long)attr[i].type, (u_long)alloclen[i],
+			    (u_long)attr[i].ulValueLen);
+			goto fail;
+		}
+	}
+	return 0;
+ fail:
+	for (i = 0; i < nattr; i++) {
+		free(attr[i].pValue);
+		attr[i].pValue = NULL;
+	}
+	return -1;
+}
+
 #ifdef WITH_OPENSSL
 static struct sshkey *
 pkcs11_fetch_ecdsa_pubkey(struct pkcs11_provider *p, CK_ULONG slotidx,
     CK_OBJECT_HANDLE *obj)
 {
 	CK_ATTRIBUTE		 key_attr[3];
-	CK_SESSION_HANDLE	 session;
-	CK_FUNCTION_LIST	*f = NULL;
-	CK_RV			 rv;
 	ASN1_OCTET_STRING	*octet = NULL;
 	EC_KEY			*ec = NULL;
 	EC_GROUP		*group = NULL;
@@ -939,38 +1010,9 @@ pkcs11_fetch_ecdsa_pubkey(struct pkcs11_provider *p, CK_ULONG slotidx,
 	key_attr[1].type = CKA_EC_POINT;
 	key_attr[2].type = CKA_EC_PARAMS;
 
-	session = p->slotinfo[slotidx].session;
-	f = p->function_list;
-
-	/* figure out size of the attributes */
-	rv = f->C_GetAttributeValue(session, *obj, key_attr, 3);
-	if (rv != CKR_OK) {
-		error("C_GetAttributeValue failed: %lu", rv);
-		return (NULL);
-	}
-
-	/*
-	 * Allow CKA_ID (always first attribute) to be empty, but
-	 * ensure that none of the others are zero length.
-	 * XXX assumes CKA_ID is always first.
-	 */
-	if (key_attr[1].ulValueLen == 0 ||
-	    key_attr[2].ulValueLen == 0) {
-		error("invalid attribute length");
-		return (NULL);
-	}
-
-	/* allocate buffers for attributes */
-	for (i = 0; i < 3; i++)
-		if (key_attr[i].ulValueLen > 0)
-			key_attr[i].pValue = xcalloc(1, key_attr[i].ulValueLen);
-
-	/* retrieve ID, public point and curve parameters of EC key */
-	rv = f->C_GetAttributeValue(session, *obj, key_attr, 3);
-	if (rv != CKR_OK) {
-		error("C_GetAttributeValue failed: %lu", rv);
-		goto fail;
-	}
+	/* XXX assumes CKA_ID is always first */
+	if (pkcs11_get_attribs(p, slotidx, *obj, key_attr, 3) != 0)
+		return NULL;
 
 	ec = EC_KEY_new();
 	if (ec == NULL) {
@@ -1062,9 +1104,6 @@ pkcs11_fetch_rsa_pubkey(struct pkcs11_provider *p, CK_ULONG slotidx,
     CK_OBJECT_HANDLE *obj)
 {
 	CK_ATTRIBUTE		 key_attr[3];
-	CK_SESSION_HANDLE	 session;
-	CK_FUNCTION_LIST	*f = NULL;
-	CK_RV			 rv;
 	RSA			*rsa = NULL;
 	BIGNUM			*rsa_n, *rsa_e;
 	struct sshkey		*key = NULL;
@@ -1075,38 +1114,9 @@ pkcs11_fetch_rsa_pubkey(struct pkcs11_provider *p, CK_ULONG slotidx,
 	key_attr[1].type = CKA_MODULUS;
 	key_attr[2].type = CKA_PUBLIC_EXPONENT;
 
-	session = p->slotinfo[slotidx].session;
-	f = p->function_list;
-
-	/* figure out size of the attributes */
-	rv = f->C_GetAttributeValue(session, *obj, key_attr, 3);
-	if (rv != CKR_OK) {
-		error("C_GetAttributeValue failed: %lu", rv);
-		return (NULL);
-	}
-
-	/*
-	 * Allow CKA_ID (always first attribute) to be empty, but
-	 * ensure that none of the others are zero length.
-	 * XXX assumes CKA_ID is always first.
-	 */
-	if (key_attr[1].ulValueLen == 0 ||
-	    key_attr[2].ulValueLen == 0) {
-		error("invalid attribute length");
-		return (NULL);
-	}
-
-	/* allocate buffers for attributes */
-	for (i = 0; i < 3; i++)
-		if (key_attr[i].ulValueLen > 0)
-			key_attr[i].pValue = xcalloc(1, key_attr[i].ulValueLen);
-
-	/* retrieve ID, modulus and public exponent of RSA key */
-	rv = f->C_GetAttributeValue(session, *obj, key_attr, 3);
-	if (rv != CKR_OK) {
-		error("C_GetAttributeValue failed: %lu", rv);
-		goto fail;
-	}
+	/* XXX assumes CKA_ID is always first */
+	if (pkcs11_get_attribs(p, slotidx, *obj, key_attr, 3) != 0)
+		return NULL;
 
 	rsa = RSA_new();
 	if (rsa == NULL) {
@@ -1163,9 +1173,6 @@ pkcs11_fetch_ed25519_pubkey(struct pkcs11_provider *p, CK_ULONG slotidx,
     CK_OBJECT_HANDLE *obj)
 {
 	CK_ATTRIBUTE		 key_attr[3];
-	CK_SESSION_HANDLE	 session;
-	CK_FUNCTION_LIST	*f = NULL;
-	CK_RV			 rv;
 	struct sshkey		*key = NULL;
 	const unsigned char	*d = NULL;
 	size_t			len;
@@ -1185,39 +1192,9 @@ pkcs11_fetch_ed25519_pubkey(struct pkcs11_provider *p, CK_ULONG slotidx,
 	key_attr[1].type = CKA_EC_POINT; /* XXX or CKA_VALUE ? */
 	key_attr[2].type = CKA_EC_PARAMS;
 
-	session = p->slotinfo[slotidx].session;
-	f = p->function_list;
-
-	/* figure out size of the attributes */
-	rv = f->C_GetAttributeValue(session, *obj, key_attr, 3);
-	if (rv != CKR_OK) {
-		error("C_GetAttributeValue failed: %lu", rv);
-		return (NULL);
-	}
-
-	/*
-	 * Allow CKA_ID (always first attribute) to be empty, but
-	 * ensure that none of the others are zero length.
-	 * XXX assumes CKA_ID is always first.
-	 */
-	if (key_attr[1].ulValueLen == 0 ||
-	    key_attr[2].ulValueLen == 0) {
-		error("invalid attribute length");
-		return (NULL);
-	}
-
-	/* allocate buffers for attributes */
-	for (i = 0; i < 3; i++) {
-		if (key_attr[i].ulValueLen > 0)
-			key_attr[i].pValue = xcalloc(1, key_attr[i].ulValueLen);
-	}
-
-	/* retrieve ID, public point and curve parameters of EC key */
-	rv = f->C_GetAttributeValue(session, *obj, key_attr, 3);
-	if (rv != CKR_OK) {
-		error("C_GetAttributeValue failed: %lu", rv);
-		goto fail;
-	}
+	/* XXX assumes CKA_ID is always first */
+	if (pkcs11_get_attribs(p, slotidx, *obj, key_attr, 3) != 0)
+		return NULL;
 
 	/* Expect one of the supported identifiers in CKA_EC_PARAMS */
 	d = (u_char *)key_attr[2].pValue;
@@ -1273,9 +1250,6 @@ pkcs11_fetch_x509_pubkey(struct pkcs11_provider *p, CK_ULONG slotidx,
     CK_OBJECT_HANDLE *obj, struct sshkey **keyp, char **labelp)
 {
 	CK_ATTRIBUTE		 cert_attr[3];
-	CK_SESSION_HANDLE	 session;
-	CK_FUNCTION_LIST	*f = NULL;
-	CK_RV			 rv;
 	X509			*x509 = NULL;
 	X509_NAME		*x509_name = NULL;
 	EVP_PKEY		*evp;
@@ -1297,38 +1271,9 @@ pkcs11_fetch_x509_pubkey(struct pkcs11_provider *p, CK_ULONG slotidx,
 	cert_attr[1].type = CKA_SUBJECT;
 	cert_attr[2].type = CKA_VALUE;
 
-	session = p->slotinfo[slotidx].session;
-	f = p->function_list;
-
-	/* figure out size of the attributes */
-	rv = f->C_GetAttributeValue(session, *obj, cert_attr, 3);
-	if (rv != CKR_OK) {
-		error("C_GetAttributeValue failed: %lu", rv);
+	/* XXX assumes CKA_ID is always first */
+	if (pkcs11_get_attribs(p, slotidx, *obj, cert_attr, 3) != 0)
 		return -1;
-	}
-
-	/*
-	 * Allow CKA_ID (always first attribute) to be empty, but
-	 * ensure that none of the others are zero length.
-	 * XXX assumes CKA_ID is always first.
-	 */
-	if (cert_attr[1].ulValueLen == 0 ||
-	    cert_attr[2].ulValueLen == 0) {
-		error("invalid attribute length");
-		return -1;
-	}
-
-	/* allocate buffers for attributes */
-	for (i = 0; i < 3; i++)
-		if (cert_attr[i].ulValueLen > 0)
-			cert_attr[i].pValue = xcalloc(1, cert_attr[i].ulValueLen);
-
-	/* retrieve ID, subject and value of certificate */
-	rv = f->C_GetAttributeValue(session, *obj, cert_attr, 3);
-	if (rv != CKR_OK) {
-		error("C_GetAttributeValue failed: %lu", rv);
-		goto out;
-	}
 
 	/* Decode DER-encoded cert subject */
 	cp = cert_attr[1].pValue;
@@ -1654,6 +1599,11 @@ pkcs11_fetch_keys(struct pkcs11_provider *p, CK_ULONG slotidx,
 			goto fail;
 		}
 
+		if (key_attr[1].ulValueLen >= sizeof(label)) {
+			error_f("invalid label length %lu",
+			    (u_long)key_attr[1].ulValueLen);
+			key_attr[1].ulValueLen = 0;
+		}
 		label[key_attr[1].ulValueLen] = '\0';
 
 		switch (ck_key_type) {
