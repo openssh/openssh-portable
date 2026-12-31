@@ -56,6 +56,14 @@ static void freeze(unsigned int a[32])
   for (j = 0;j < 32;++j) aorig[j] = a[j];
   add(a,a,minusp);
   negative = -((a[31] >> 7) & 1);
+#if defined(__GNUC__) || defined(__clang__)
+  __asm__ volatile("" : "+r"(negative));
+#else
+  {
+    volatile unsigned int mask = negative;
+    negative = mask;
+  }
+#endif
   for (j = 0;j < 32;++j) a[j] ^= negative & (aorig[j] ^ a[j]);
 }
 
