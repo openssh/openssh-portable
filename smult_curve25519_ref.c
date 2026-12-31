@@ -264,6 +264,7 @@ int crypto_scalarmult_curve25519(unsigned char *q,
   e[31] &= 127;
   e[31] |= 64;
   for (i = 0;i < 32;++i) work[i] = p[i];
+  work[31] &= 127;
   mainloop(work,e);
   recip(work + 32,work + 32);
   mult(work + 64,work,work + 32);
