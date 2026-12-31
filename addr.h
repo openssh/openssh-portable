@@ -1,3 +1,4 @@
+/*	$OpenBSD: addr.h,v 1.5 2026/12/31 14:17:17 bluhm Exp $	*/
 /*
  * Copyright (c) 2004,2005 Damien Miller <djm@mindrot.org>
  *

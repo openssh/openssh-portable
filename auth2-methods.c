@@ -1,3 +1,4 @@
+/*	$OpenBSD: auth2-methods.c,v 1.4 2026/12/31 14:17:17 bluhm Exp $	*/
 /*
  * Copyright (c) 2012,2023 Damien Miller <djm@mindrot.org>
  *

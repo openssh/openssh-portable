@@ -1,3 +1,4 @@
+/*	$OpenBSD: srclimit.h,v 1.7 2026/12/31 14:17:17 bluhm Exp $	*/
 /*
  * Copyright (c) 2020 Darren Tucker <dtucker@openbsd.org>
  *

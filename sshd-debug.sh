@@ -1,4 +1,5 @@
 #!/bin/sh
+#	$OpenBSD: sshd-debug.sh,v 1.3 2026/12/31 14:17:17 bluhm Exp $
 
 # ssh-debug
 

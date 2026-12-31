@@ -1,3 +1,4 @@
+/*	$OpenBSD: sftp-usergroup.h,v 1.2 2026/12/31 14:17:17 bluhm Exp $	*/
 /*
  * Copyright (c) 2022 Damien Miller <djm@mindrot.org>
  *
