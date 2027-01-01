@@ -684,6 +684,76 @@ be empty.
 This extension is advertised in the SSH_FXP_VERSION hello with version
 "1".
 
+4.13. sftp: Extension requests "check-file-handle" and
+          "check-file-name"
+
+These requests ask the server to hash all or part of a file, allowing a
+client to check whether data it already has matches the file on the
+server without transferring it. The "check-file-handle" request operates
+on a file handle opened for reading:
+
+	byte		SSH_FXP_EXTENDED
+	uint32		id
+	string		"check-file-handle"
+	string		handle
+	string		hash-algorithm-list
+	uint64		start-offset
+	uint64		length
+	uint32		block-size
+
+The "check-file-name" request operates on an explicit pathname:
+
+	byte		SSH_FXP_EXTENDED
+	uint32		id
+	string		"check-file-name"
+	string		name
+	string		hash-algorithm-list
+	uint64		start-offset
+	uint64		length
+	uint32		block-size
+
+The "hash-algorithm-list" is a comma-separated list of hash algorithms
+in the client's order of preference, and the server will use the first
+one it supports. OpenSSH's sftp-server supports "md5", "sha1", "sha256",
+"sha384" and "sha512", and will respond with SSH_FX_OP_UNSUPPORTED if it
+supports none of those requested.
+
+The server will hash the data starting at start-offset and totalling
+length bytes, or until EOF is reached if length is 0 or the file is
+shorter. If block-size is 0, a single hash is computed over the whole
+range. Otherwise a separate hash is computed over each block-size chunk
+of the range, the last of which may be shorter than block-size. A
+non-zero block-size must be at least 256.
+
+Both requests fail with SSH_FX_FAILURE if the file is not a regular
+file. As a hash discloses the data it covers, the server will refuse
+"check-file-handle" if it would refuse SSH_FXP_READ requests, and
+"check-file-name" if it would refuse SSH_FXP_OPEN or SSH_FXP_READ
+requests. The "check-file-name" request follows symlinks.
+
+These requests return a SSH_FXP_STATUS reply on failure. On success they
+return the following SSH_FXP_EXTENDED_REPLY reply:
+
+	byte		SSH_FXP_EXTENDED_REPLY
+	uint32		id
+	string		hash-algo-used
+	byte			hash[n][block-count]
+
+Where "hash-algo-used" is the algorithm the server chose, and the hashes
+follow it one after another with no length or other decoration. Each
+hash is n bytes long, as determined by the algorithm, and block-count
+is the number of blocks hashed (always 1 if block-size is 0). Since the
+reply is a single packet, the server will fail the request with
+SSH_FX_FAILURE if the hashes would not fit in one.
+
+Both requests are advertised together in the SSH_FXP_VERSION hello as a
+single extension named "check-file", with version "1".
+
+These requests are identical to the "check-file-handle" and
+"check-file-name" requests documented in:
+
+https://datatracker.ietf.org/doc/html/draft-ietf-secsh-filexfer-extensions-00#section-3
+
 5. Miscellaneous changes
 
 5.1 Public key format
