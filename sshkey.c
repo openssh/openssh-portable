@@ -59,6 +59,7 @@
 #include "sshkey.h"
 #include "match.h"
 #include "ssh-sk.h"
+#include "sk-api.h"
 #include "ssh-pkcs11.h"
 
 #include "openbsd-compat/openssl-compat.h"
@@ -1758,6 +1759,7 @@ sshkey_shield_private(struct sshkey *k)
 
 	/* preserve key fields that are required for correct operation */
 	k->sk_flags = kswap->sk_flags;
+	k->sk_credprotect = kswap->sk_credprotect;
 
 	/* success */
 	r = 0;
@@ -2591,17 +2593,31 @@ sshkey_format_cert_validity(const struct sshkey_cert *cert, char *s, size_t l)
 int
 sshkey_serialize_private_sk(const struct sshkey *key, struct sshbuf *b)
 {
+	struct sshbuf *reserved = NULL;
 	int r;
 
 	if (key->sk_key_handle == NULL)
 		return SSH_ERR_INVALID_ARGUMENT;
+	if ((reserved = sshbuf_new()) == NULL)
+		return SSH_ERR_ALLOC_FAIL;
+	if (key->sk_reserved != NULL && sshbuf_len(key->sk_reserved) > 0 &&
+	    (r = sshbuf_putb(reserved, key->sk_reserved)) != 0)
+		goto out;
+	if (key->sk_credprotect != SSH_SK_CRED_PROTECT_NONE) {
+		if ((r = sshbuf_put_cstring(reserved, "credprotect")) != 0 ||
+		    (r = sshbuf_put_string(reserved,
+		    &key->sk_credprotect, 1)) != 0)
+			goto out;
+	}
 	if ((r = sshbuf_put_cstring(b, key->sk_application)) != 0 ||
 	    (r = sshbuf_put_u8(b, key->sk_flags)) != 0 ||
 	    (r = sshbuf_put_stringb(b, key->sk_key_handle)) != 0 ||
-	    (r = sshbuf_put_stringb(b, key->sk_reserved)) != 0)
-		return r;
-
-	return 0;
+	    (r = sshbuf_put_stringb(b, reserved)) != 0)
+		goto out;
+	r = 0;
+ out:
+	sshbuf_free(reserved);
+	return r;
 }
 
 static int
@@ -2660,18 +2676,55 @@ sshkey_private_serialize(struct sshkey *key, struct sshbuf *b)
 int
 sshkey_private_deserialize_sk(struct sshbuf *buf, struct sshkey *k)
 {
-	int r;
+	struct sshbuf *reserved = NULL, *val = NULL;
+	char *name = NULL;
+	uint8_t cp;
+	int r, have_credprotect = 0;
 
+	k->sk_credprotect = SSH_SK_CRED_PROTECT_NONE;
 	if ((k->sk_key_handle = sshbuf_new()) == NULL ||
 	    (k->sk_reserved = sshbuf_new()) == NULL)
 		return SSH_ERR_ALLOC_FAIL;
 	if ((r = sshbuf_get_cstring(buf, &k->sk_application, NULL)) != 0 ||
 	    (r = sshbuf_get_u8(buf, &k->sk_flags)) != 0 ||
 	    (r = sshbuf_get_stringb(buf, k->sk_key_handle)) != 0 ||
-	    (r = sshbuf_get_stringb(buf, k->sk_reserved)) != 0)
-		return r;
-
-	return 0;
+	    (r = sshbuf_froms(buf, &reserved)) != 0)
+		goto out;
+	while (sshbuf_len(reserved) != 0) {
+		if ((r = sshbuf_get_cstring(reserved, &name, NULL)) != 0 ||
+		    (r = sshbuf_froms(reserved, &val)) != 0) {
+			if (r != SSH_ERR_ALLOC_FAIL)
+				r = SSH_ERR_INVALID_FORMAT;
+			goto out;
+		}
+		if (strcmp(name, "credprotect") == 0) {
+			if (have_credprotect || sshbuf_len(val) != 1) {
+				r = SSH_ERR_INVALID_FORMAT;
+				goto out;
+			}
+			if ((r = sshbuf_get_u8(val, &cp)) != 0 || cp == 0) {
+				r = SSH_ERR_INVALID_FORMAT;
+				goto out;
+			}
+			k->sk_credprotect = cp;
+			have_credprotect = 1;
+		} else {
+			if ((r = sshbuf_put_cstring(k->sk_reserved,
+			    name)) != 0 ||
+			    (r = sshbuf_put_stringb(k->sk_reserved, val)) != 0)
+				goto out;
+		}
+		free(name);
+		name = NULL;
+		sshbuf_free(val);
+		val = NULL;
+	}
+	r = 0;
+ out:
+	free(name);
+	sshbuf_free(val);
+	sshbuf_free(reserved);
+	return r;
 }
 
 int

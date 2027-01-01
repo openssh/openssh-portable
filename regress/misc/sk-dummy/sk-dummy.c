@@ -54,7 +54,7 @@
 
 /* #define SK_DEBUG 1 */
 
-#if SSH_SK_VERSION_MAJOR != 0x000a0000
+#if SSH_SK_VERSION_MAJOR != 0x000b0000
 # error SK API has changed, sk-dummy.c needs an update
 #endif
 

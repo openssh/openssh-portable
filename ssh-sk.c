@@ -341,6 +341,7 @@ sshsk_key_from_response(uint32_t alg, const char *application, uint8_t flags,
 		goto out;
 	}
 	key->sk_flags = flags;
+	key->sk_credprotect = resp->credprotect;
 	if ((key->sk_key_handle = sshbuf_new()) == NULL ||
 	    (key->sk_reserved = sshbuf_new()) == NULL) {
 		error_f("allocation failed");

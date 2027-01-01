@@ -60,6 +60,9 @@
 #ifndef HAVE_FIDO_DEV_GET_TOUCH_STATUS
 #define fido_dev_get_touch_status(x, y, z) (FIDO_ERR_UNSUPPORTED_OPTION)
 #endif
+#ifndef FIDO_CRED_PROT_UV_OPTIONAL
+#define FIDO_CRED_PROT_UV_OPTIONAL 0
+#endif
 #ifndef FIDO_CRED_PROT_UV_REQUIRED
 #define FIDO_CRED_PROT_UV_REQUIRED 0
 #endif
@@ -732,6 +735,39 @@ fidoerr_to_skerr(int fidoerr)
 	}
 }
 
+static uint8_t
+fido_prot_to_sk_prot(int prot)
+{
+#ifdef HAVE_FIDO_CRED_PROT
+	switch (prot) {
+	case FIDO_CRED_PROT_UV_OPTIONAL:
+		return SSH_SK_CRED_PROTECT_UV_OPTIONAL;
+	case FIDO_CRED_PROT_UV_OPTIONAL_WITH_ID:
+		return SSH_SK_CRED_PROTECT_UV_OPTIONAL_WITH_ID;
+	case FIDO_CRED_PROT_UV_REQUIRED:
+		return SSH_SK_CRED_PROTECT_UV_REQUIRED;
+	default:
+		return SSH_SK_CRED_PROTECT_NONE;
+	}
+#else
+	(void)prot;
+	return SSH_SK_CRED_PROTECT_NONE;
+#endif
+}
+
+static uint8_t
+resolve_credprotect(fido_dev_t *dev, const fido_cred_t *cred, int always_uv)
+{
+	uint8_t prot = fido_prot_to_sk_prot(fido_cred_prot(cred));
+
+	if (always_uv == 1 && prot < SSH_SK_CRED_PROTECT_UV_REQUIRED)
+		prot = SSH_SK_CRED_PROTECT_UV_REQUIRED;
+	else if (prot == SSH_SK_CRED_PROTECT_NONE &&
+	    fido_dev_supports_cred_prot(dev))
+		prot = SSH_SK_CRED_PROTECT_UV_OPTIONAL;
+	return prot;
+}
+
 static int
 check_enroll_options(struct sk_option **options, char **devicep,
     uint8_t *user_id, size_t user_id_len)
@@ -838,6 +874,7 @@ sk_enroll(uint32_t alg, const uint8_t *challenge, size_t challenge_len,
 	struct sk_enroll_response *response = NULL;
 	size_t len;
 	int credprot;
+	int always_uv = -1;
 	int cose_alg;
 	int ret = SSH_SK_ERR_GENERAL;
 	int r;
@@ -981,6 +1018,9 @@ sk_enroll(uint32_t alg, const uint8_t *challenge, size_t challenge_len,
 		goto out;
 	}
 	response->flags = flags;
+	if (check_sk_options(sk->dev, "alwaysUv", &always_uv) != 0)
+		always_uv = -1;
+	response->credprotect = resolve_credprotect(sk->dev, cred, always_uv);
 	if (pack_public_key(alg, cred, response) != 0) {
 		skdebug(__func__, "pack_public_key failed");
 		goto out;
@@ -1268,7 +1308,7 @@ static int
 read_rks(struct sk_usbhid *sk, const char *pin,
     struct sk_resident_key ***rksp, size_t *nrksp)
 {
-	int ret = SSH_SK_ERR_GENERAL, r = -1;
+	int ret = SSH_SK_ERR_GENERAL, r = -1, always_uv = -1;
 	uint32_t alg;
 	fido_credman_metadata_t *metadata = NULL;
 	fido_credman_rp_t *rp = NULL;
@@ -1303,6 +1343,8 @@ read_rks(struct sk_usbhid *sk, const char *pin,
 	skdebug(__func__, "existing %llu, remaining %llu",
 	    (unsigned long long)fido_credman_rk_existing(metadata),
 	    (unsigned long long)fido_credman_rk_remaining(metadata));
+	if (check_sk_options(sk->dev, "alwaysUv", &always_uv) != 0)
+		always_uv = -1;
 	if ((rp = fido_credman_rp_new()) == NULL) {
 		skdebug(__func__, "alloc rp failed");
 		goto out;
@@ -1392,6 +1434,8 @@ read_rks(struct sk_usbhid *sk, const char *pin,
 			}
 
 			srk->alg = alg;
+			srk->key.credprotect = resolve_credprotect(sk->dev,
+			    cred, always_uv);
 			srk->key.key_handle_len = fido_cred_id_len(cred);
 			memcpy(srk->key.key_handle, fido_cred_id_ptr(cred),
 			    srk->key.key_handle_len);

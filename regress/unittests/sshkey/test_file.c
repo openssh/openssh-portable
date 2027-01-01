@@ -27,13 +27,245 @@
 
 #include "ssherr.h"
 #include "authfile.h"
+#include "crypto_api.h"
 #include "sshkey.h"
 #include "sshbuf.h"
 #include "digest.h"
+#include "sk-api.h"
 
 #include "common.h"
 
 void sshkey_file_tests(void);
+
+#ifdef ENABLE_SK
+static struct sshbuf *
+build_ed25519_sk_priv(const struct sshkey *k, const struct sshbuf *reserved)
+{
+	struct sshbuf *b = sshbuf_new();
+
+	ASSERT_PTR_NE(b, NULL);
+	ASSERT_INT_EQ(sshbuf_put_cstring(b, sshkey_ssh_name(k)), 0);
+	ASSERT_INT_EQ(sshbuf_put_string(b, k->ed25519_pk, ED25519_PK_SZ), 0);
+	ASSERT_INT_EQ(sshbuf_put_cstring(b, k->sk_application), 0);
+	ASSERT_INT_EQ(sshbuf_put_u8(b, k->sk_flags), 0);
+	ASSERT_INT_EQ(sshbuf_put_stringb(b, k->sk_key_handle), 0);
+	ASSERT_INT_EQ(sshbuf_put_stringb(b, reserved), 0);
+	return b;
+}
+
+static struct sshbuf *
+get_sk_reserved_from_priv(struct sshbuf *priv)
+{
+	struct sshbuf *copy = sshbuf_fromb(priv);
+	struct sshbuf *res = NULL;
+	uint8_t flags;
+
+	ASSERT_PTR_NE(copy, NULL);
+	ASSERT_INT_EQ(sshbuf_get_string_direct(copy, NULL, NULL), 0); /* type */
+	ASSERT_INT_EQ(sshbuf_get_string_direct(copy, NULL, NULL), 0); /* pk */
+	ASSERT_INT_EQ(sshbuf_get_string_direct(copy, NULL, NULL), 0); /* app */
+	ASSERT_INT_EQ(sshbuf_get_u8(copy, &flags), 0);
+	ASSERT_INT_EQ(sshbuf_get_string_direct(copy, NULL, NULL), 0); /* kh */
+	ASSERT_INT_EQ(sshbuf_froms(copy, &res), 0);
+	ASSERT_SIZE_T_EQ(sshbuf_len(copy), 0);
+	sshbuf_free(copy);
+	return res;
+}
+
+static void
+sk_credprotect_tests(struct sshkey *k1)
+{
+	static const uint8_t levels[] = {
+		SSH_SK_CRED_PROTECT_UV_OPTIONAL,
+		SSH_SK_CRED_PROTECT_UV_OPTIONAL_WITH_ID,
+		SSH_SK_CRED_PROTECT_UV_REQUIRED,
+		4, /* forward-compatible future level */
+	};
+	static const u_char ext_val[4] = { 0xde, 0xad, 0xbe, 0xef };
+	struct sshbuf *buf, *res, *ext, *val, *bad;
+	struct sshkey *k2 = NULL;
+	size_t i, orig_res_len;
+
+	TEST_START("SK credprotect 0 serializes empty reserved");
+	k1->sk_credprotect = SSH_SK_CRED_PROTECT_NONE;
+	sshbuf_reset(k1->sk_reserved);
+	buf = sshbuf_new();
+	ASSERT_PTR_NE(buf, NULL);
+	ASSERT_INT_EQ(sshkey_private_serialize(k1, buf), 0);
+	res = get_sk_reserved_from_priv(buf);
+	ASSERT_SIZE_T_EQ(sshbuf_len(res), 0);
+	sshbuf_free(res);
+	ASSERT_INT_EQ(sshkey_private_deserialize(buf, &k2), 0);
+	ASSERT_PTR_NE(k2, NULL);
+	ASSERT_INT_EQ(k2->sk_credprotect, SSH_SK_CRED_PROTECT_NONE);
+	ASSERT_SIZE_T_EQ(sshbuf_len(k2->sk_reserved), 0);
+	sshkey_free(k2);
+	sshbuf_free(buf);
+	TEST_DONE();
+
+	TEST_START("SK credprotect round-trip levels 1..4");
+	for (i = 0; i < sizeof(levels); i++) {
+		k1->sk_credprotect = levels[i];
+		sshbuf_reset(k1->sk_reserved);
+		buf = sshbuf_new();
+		ASSERT_PTR_NE(buf, NULL);
+		ASSERT_INT_EQ(sshkey_private_serialize(k1, buf), 0);
+		res = get_sk_reserved_from_priv(buf);
+		ASSERT_SIZE_T_EQ(sshbuf_len(res),
+		    4 + strlen("credprotect") + 4 + 1);
+		sshbuf_free(res);
+		k2 = NULL;
+		ASSERT_INT_EQ(sshkey_private_deserialize(buf, &k2), 0);
+		ASSERT_PTR_NE(k2, NULL);
+		ASSERT_INT_EQ(k2->sk_credprotect, levels[i]);
+		ASSERT_SIZE_T_EQ(sshbuf_len(k2->sk_reserved), 0);
+		sshkey_free(k2);
+		sshbuf_free(buf);
+	}
+	TEST_DONE();
+
+	TEST_START("SK unknown extension preserved alongside credprotect");
+	ext = sshbuf_new();
+	ASSERT_PTR_NE(ext, NULL);
+	ASSERT_INT_EQ(sshbuf_put_cstring(ext, "future-ext"), 0);
+	ASSERT_INT_EQ(sshbuf_put_string(ext, ext_val, sizeof(ext_val)), 0);
+	sshbuf_reset(k1->sk_reserved);
+	ASSERT_INT_EQ(sshbuf_putb(k1->sk_reserved, ext), 0);
+	orig_res_len = sshbuf_len(k1->sk_reserved);
+	k1->sk_credprotect = SSH_SK_CRED_PROTECT_UV_REQUIRED;
+	buf = sshbuf_new();
+	ASSERT_PTR_NE(buf, NULL);
+	ASSERT_INT_EQ(sshkey_private_serialize(k1, buf), 0);
+	/* Ensure original key's sk_reserved was not mutated. */
+	ASSERT_SIZE_T_EQ(sshbuf_len(k1->sk_reserved), orig_res_len);
+	ASSERT_MEM_EQ(sshbuf_ptr(k1->sk_reserved), sshbuf_ptr(ext),
+	    sshbuf_len(ext));
+	k2 = NULL;
+	ASSERT_INT_EQ(sshkey_private_deserialize(buf, &k2), 0);
+	ASSERT_PTR_NE(k2, NULL);
+	ASSERT_INT_EQ(k2->sk_credprotect, SSH_SK_CRED_PROTECT_UV_REQUIRED);
+	ASSERT_SIZE_T_EQ(sshbuf_len(k2->sk_reserved), sshbuf_len(ext));
+	ASSERT_MEM_EQ(sshbuf_ptr(k2->sk_reserved), sshbuf_ptr(ext),
+	    sshbuf_len(ext));
+	sshbuf_free(buf);
+	TEST_DONE();
+
+	TEST_START("SK credprotect and unknown ext survive shield/unshield");
+	ASSERT_INT_EQ(sshkey_shield_private(k2), 0);
+	ASSERT_INT_EQ(sshkey_is_shielded(k2), 1);
+	ASSERT_INT_EQ(k2->sk_credprotect, SSH_SK_CRED_PROTECT_UV_REQUIRED);
+	ASSERT_INT_EQ(sshkey_unshield_private(k2), 0);
+	ASSERT_INT_EQ(sshkey_is_shielded(k2), 0);
+	ASSERT_INT_EQ(k2->sk_credprotect, SSH_SK_CRED_PROTECT_UV_REQUIRED);
+	ASSERT_SIZE_T_EQ(sshbuf_len(k2->sk_reserved), sshbuf_len(ext));
+	ASSERT_MEM_EQ(sshbuf_ptr(k2->sk_reserved), sshbuf_ptr(ext),
+	    sshbuf_len(ext));
+	sshkey_free(k2);
+	sshbuf_free(ext);
+	sshbuf_reset(k1->sk_reserved);
+	k1->sk_credprotect = SSH_SK_CRED_PROTECT_NONE;
+	TEST_DONE();
+
+	TEST_START("SK reject malformed reserved extension framing");
+	/* Key without value */
+	bad = sshbuf_new();
+	ASSERT_PTR_NE(bad, NULL);
+	ASSERT_INT_EQ(sshbuf_put_cstring(bad, "future-ext"), 0);
+	buf = build_ed25519_sk_priv(k1, bad);
+	k2 = NULL;
+	ASSERT_INT_EQ(sshkey_private_deserialize(buf, &k2),
+	    SSH_ERR_INVALID_FORMAT);
+	ASSERT_PTR_EQ(k2, NULL);
+	sshbuf_free(buf);
+	/* Truncated length prefix */
+	sshbuf_reset(bad);
+	ASSERT_INT_EQ(sshbuf_put_u8(bad, 0x00), 0);
+	ASSERT_INT_EQ(sshbuf_put_u8(bad, 0x04), 0);
+	buf = build_ed25519_sk_priv(k1, bad);
+	k2 = NULL;
+	ASSERT_INT_EQ(sshkey_private_deserialize(buf, &k2),
+	    SSH_ERR_INVALID_FORMAT);
+	ASSERT_PTR_EQ(k2, NULL);
+	sshbuf_free(buf);
+	sshbuf_free(bad);
+	TEST_DONE();
+
+	TEST_START("SK reject duplicate credprotect extension");
+	bad = sshbuf_new();
+	val = sshbuf_new();
+	ASSERT_PTR_NE(bad, NULL);
+	ASSERT_PTR_NE(val, NULL);
+	ASSERT_INT_EQ(sshbuf_put_u8(val, SSH_SK_CRED_PROTECT_UV_OPTIONAL), 0);
+	ASSERT_INT_EQ(sshbuf_put_cstring(bad, "credprotect"), 0);
+	ASSERT_INT_EQ(sshbuf_put_stringb(bad, val), 0);
+	ASSERT_INT_EQ(sshbuf_put_cstring(bad, "credprotect"), 0);
+	ASSERT_INT_EQ(sshbuf_put_stringb(bad, val), 0);
+	buf = build_ed25519_sk_priv(k1, bad);
+	k2 = NULL;
+	ASSERT_INT_EQ(sshkey_private_deserialize(buf, &k2),
+	    SSH_ERR_INVALID_FORMAT);
+	ASSERT_PTR_EQ(k2, NULL);
+	sshbuf_free(buf);
+	sshbuf_free(val);
+	sshbuf_free(bad);
+	TEST_DONE();
+
+	TEST_START("SK reject invalid credprotect lengths and values");
+	/* Length 0 */
+	bad = sshbuf_new();
+	val = sshbuf_new();
+	ASSERT_PTR_NE(bad, NULL);
+	ASSERT_PTR_NE(val, NULL);
+	ASSERT_INT_EQ(sshbuf_put_cstring(bad, "credprotect"), 0);
+	ASSERT_INT_EQ(sshbuf_put_stringb(bad, val), 0);
+	buf = build_ed25519_sk_priv(k1, bad);
+	k2 = NULL;
+	ASSERT_INT_EQ(sshkey_private_deserialize(buf, &k2),
+	    SSH_ERR_INVALID_FORMAT);
+	ASSERT_PTR_EQ(k2, NULL);
+	sshbuf_free(buf);
+	/* Length 2 */
+	sshbuf_reset(bad);
+	sshbuf_reset(val);
+	ASSERT_INT_EQ(sshbuf_put_u8(val, SSH_SK_CRED_PROTECT_UV_REQUIRED), 0);
+	ASSERT_INT_EQ(sshbuf_put_u8(val, 0), 0);
+	ASSERT_INT_EQ(sshbuf_put_cstring(bad, "credprotect"), 0);
+	ASSERT_INT_EQ(sshbuf_put_stringb(bad, val), 0);
+	buf = build_ed25519_sk_priv(k1, bad);
+	k2 = NULL;
+	ASSERT_INT_EQ(sshkey_private_deserialize(buf, &k2),
+	    SSH_ERR_INVALID_FORMAT);
+	ASSERT_PTR_EQ(k2, NULL);
+	sshbuf_free(buf);
+	/* Length 4 (e.g. uint32 instead of uint8) */
+	sshbuf_reset(bad);
+	sshbuf_reset(val);
+	ASSERT_INT_EQ(sshbuf_put_u32(val, SSH_SK_CRED_PROTECT_UV_REQUIRED), 0);
+	ASSERT_INT_EQ(sshbuf_put_cstring(bad, "credprotect"), 0);
+	ASSERT_INT_EQ(sshbuf_put_stringb(bad, val), 0);
+	buf = build_ed25519_sk_priv(k1, bad);
+	k2 = NULL;
+	ASSERT_INT_EQ(sshkey_private_deserialize(buf, &k2),
+	    SSH_ERR_INVALID_FORMAT);
+	ASSERT_PTR_EQ(k2, NULL);
+	sshbuf_free(buf);
+	/* Value 0 */
+	sshbuf_reset(bad);
+	sshbuf_reset(val);
+	ASSERT_INT_EQ(sshbuf_put_u8(val, 0), 0);
+	ASSERT_INT_EQ(sshbuf_put_cstring(bad, "credprotect"), 0);
+	ASSERT_INT_EQ(sshbuf_put_stringb(bad, val), 0);
+	buf = build_ed25519_sk_priv(k1, bad);
+	k2 = NULL;
+	ASSERT_INT_EQ(sshkey_private_deserialize(buf, &k2),
+	    SSH_ERR_INVALID_FORMAT);
+	ASSERT_PTR_EQ(k2, NULL);
+	sshbuf_free(buf);
+	sshbuf_free(val);
+	sshbuf_free(bad);
+	TEST_DONE();
+}
+#endif /* ENABLE_SK */
 
 void
 sshkey_file_tests(void)
@@ -467,6 +699,8 @@ sshkey_file_tests(void)
 	sshbuf_free(buf);
 	ASSERT_PTR_NE(k1, NULL);
 	ASSERT_INT_EQ(k1->type, KEY_ECDSA_P256_SK);
+	ASSERT_INT_EQ(k1->sk_credprotect, SSH_SK_CRED_PROTECT_NONE);
+	ASSERT_SIZE_T_EQ(sshbuf_len(k1->sk_reserved), 0);
 	TEST_DONE();
 
 	TEST_START("parse ECDSA-SK from private w/ passphrase");
@@ -531,6 +765,8 @@ sshkey_file_tests(void)
 	sshbuf_free(buf);
 	ASSERT_PTR_NE(k1, NULL);
 	ASSERT_INT_EQ(k1->type, KEY_ECDSA_P384_SK);
+	ASSERT_INT_EQ(k1->sk_credprotect, SSH_SK_CRED_PROTECT_NONE);
+	ASSERT_SIZE_T_EQ(sshbuf_len(k1->sk_reserved), 0);
 	TEST_DONE();
 
 	TEST_START("parse ECDSA384-SK from private w/ passphrase");
@@ -597,6 +833,8 @@ sshkey_file_tests(void)
 	sshbuf_free(buf);
 	ASSERT_PTR_NE(k1, NULL);
 	ASSERT_INT_EQ(k1->type, KEY_ED25519_SK);
+	ASSERT_INT_EQ(k1->sk_credprotect, SSH_SK_CRED_PROTECT_NONE);
+	ASSERT_SIZE_T_EQ(sshbuf_len(k1->sk_reserved), 0);
 	/* XXX check key contents */
 	TEST_DONE();
 
@@ -653,6 +891,8 @@ sshkey_file_tests(void)
 	sshbuf_free(buf);
 	free(cp);
 	TEST_DONE();
+
+	sk_credprotect_tests(k1);
 
 	sshkey_free(k1);
 #endif /* ENABLE_SK */

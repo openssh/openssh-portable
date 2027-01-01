@@ -134,6 +134,7 @@ struct sshkey {
 	/* KEY_ECDSA_P256_SK, KEY_ECDSA_P384_SK and KEY_ED25519_SK */
 	char	*sk_application;
 	uint8_t	sk_flags;
+	uint8_t	sk_credprotect;
 	struct sshbuf *sk_key_handle;
 	struct sshbuf *sk_reserved;
 	/* Certificates */

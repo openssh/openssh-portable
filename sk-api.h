@@ -32,6 +32,12 @@
 #define SSH_SK_ED25519			0x01
 #define SSH_SK_ECDSA_P384		0x02
 
+/* Credential protection policies (CTAP2.1 credProtect) */
+#define SSH_SK_CRED_PROTECT_NONE		0x00
+#define SSH_SK_CRED_PROTECT_UV_OPTIONAL		0x01
+#define SSH_SK_CRED_PROTECT_UV_OPTIONAL_WITH_ID	0x02
+#define SSH_SK_CRED_PROTECT_UV_REQUIRED		0x03
+
 /* Error codes */
 #define SSH_SK_ERR_GENERAL		-1
 #define SSH_SK_ERR_UNSUPPORTED		-2
@@ -41,6 +47,7 @@
 
 struct sk_enroll_response {
 	uint8_t flags;
+	uint8_t credprotect;
 	uint8_t *public_key;
 	size_t public_key_len;
 	uint8_t *key_handle;
@@ -78,7 +85,7 @@ struct sk_option {
 	uint8_t required;
 };
 
-#define SSH_SK_VERSION_MAJOR		0x000a0000 /* current API version */
+#define SSH_SK_VERSION_MAJOR		0x000b0000 /* current API version */
 #define SSH_SK_VERSION_MAJOR_MASK	0xffff0000
 
 /* Return the version of the middleware API */
