@@ -27,6 +27,7 @@
 #include <stdarg.h>
 
 #include "xmalloc.h"
+#include "log.h"
 #include "sftp.h"
 #include "sftp-common.h"
 #include "sftp-client.h"
@@ -37,6 +38,7 @@ int sftp_glob(struct sftp_conn *, const char *, int,
 struct SFTP_OPENDIR {
 	SFTP_DIRENT **dir;
 	int offset;
+	u_int ntoolong;		/* names skipped because they are too long */
 };
 
 /*
@@ -50,6 +52,7 @@ static struct {
 	int keepstat;		/* GLOB_KEEPSTAT requested */
 	size_t nalloc;		/* memory used by the matches so far */
 	int toobig;		/* SFTP_GLOB_LIMIT_MALLOC was exceeded */
+	int quiet;		/* don't print errors: tab completion */
 } cur;
 
 static void *
@@ -78,6 +81,16 @@ fudge_readdir(struct SFTP_OPENDIR *od)
 	/* Solaris needs sizeof(dirent) + path length (see below) */
 	static char buf[sizeof(struct dirent) + MAXPATHLEN];
 	struct dirent *ret = (struct dirent *)buf;
+	const char *name;
+	/*
+	 * Solaris defines dirent->d_name as a one byte array and expects
+	 * you to hack around it.
+	 */
+#ifdef BROKEN_ONE_BYTE_DIRENT_D_NAME
+	const size_t namelen = MAXPATHLEN;
+#else
+	const size_t namelen = sizeof(ret->d_name);
+#endif
 #ifdef __GNU_LIBRARY__
 	static int inum = 1;
 #endif /* __GNU_LIBRARY__ */
@@ -87,27 +100,23 @@ fudge_readdir(struct SFTP_OPENDIR *od)
 	 * otherwise a pattern like "dir/.*" would select dir itself and its
 	 * parent. Path components without wildcards are not looked up here,
 	 * so explicit "." and ".." continue to work.
+	 * Also skip names that do not fit, rather than truncating them.
 	 */
-	while (od->dir[od->offset] != NULL &&
-	    (strcmp(od->dir[od->offset]->filename, ".") == 0 ||
-	    strcmp(od->dir[od->offset]->filename, "..") == 0))
-		od->offset++;
+	for (; od->dir[od->offset] != NULL; od->offset++) {
+		name = od->dir[od->offset]->filename;
+		if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
+			continue;
+		if (strlen(name) < namelen)
+			break;
+		debug("Remote filename too long: \"%.100s...\"", name);
+		od->ntoolong++;
+	}
 
 	if (cur.toobig || od->dir[od->offset] == NULL)
 		return(NULL);
 
 	memset(buf, 0, sizeof(buf));
-
-	/*
-	 * Solaris defines dirent->d_name as a one byte array and expects
-	 * you to hack around it.
-	 */
-#ifdef BROKEN_ONE_BYTE_DIRENT_D_NAME
-	strlcpy(ret->d_name, od->dir[od->offset++]->filename, MAXPATHLEN);
-#else
-	strlcpy(ret->d_name, od->dir[od->offset++]->filename,
-	    sizeof(ret->d_name));
-#endif
+	strlcpy(ret->d_name, od->dir[od->offset++]->filename, namelen);
 #ifdef __GNU_LIBRARY__
 	/*
 	 * Idiot glibc uses extensions to struct dirent for readdir with
@@ -125,6 +134,9 @@ fudge_readdir(struct SFTP_OPENDIR *od)
 static void
 fudge_closedir(struct SFTP_OPENDIR *od)
 {
+	if (od->ntoolong != 0 && !cur.quiet)
+		error("Skipped %u remote filename(s) that are too long",
+		    od->ntoolong);
 	sftp_free_dirents(od->dir);
 	free(od);
 }
@@ -186,6 +198,7 @@ sftp_glob(struct sftp_conn *conn, const char *pattern, int flags,
 	memset(&cur, 0, sizeof(cur));
 	cur.conn = conn;
 	cur.keepstat = (flags & GLOB_KEEPSTAT) != 0;
+	cur.quiet = (flags & GLOB_DOOFFS) != 0;	/* completion */
 
 	r = glob(pattern, flags | GLOB_ALTDIRFUNC, errfunc, pglob);
 	if (cur.toobig)
