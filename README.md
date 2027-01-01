@@ -21,7 +21,7 @@ The official documentation for OpenSSH are the man pages for each tool:
 * [ssh-agent(1)](https://man.openbsd.org/ssh-agent.1)
 * [scp(1)](https://man.openbsd.org/scp.1)
 * [sftp(1)](https://man.openbsd.org/sftp.1)
-* [ssh-keyscan(8)](https://man.openbsd.org/ssh-keyscan.8)
+* [ssh-keyscan(1)](https://man.openbsd.org/ssh-keyscan.1)
 * [sftp-server(8)](https://man.openbsd.org/sftp-server.8)
 
 ## Stable Releases
@@ -86,4 +86,4 @@ Portable OpenSSH development is discussed on the [openssh-unix-dev mailing list]
 
 ## Reporting bugs
 
-_Non-security_ bugs may be reported to the developers via [Bugzilla](https://bugzilla.mindrot.org/) or via the mailing list above. Security bugs should be reported to [openssh@openssh.com](mailto:openssh.openssh.com).
+_Non-security_ bugs may be reported to the developers via [Bugzilla](https://bugzilla.mindrot.org/) or via the mailing list above. Security bugs should be reported to [openssh@openssh.org](mailto:openssh@openssh.org).
