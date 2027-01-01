@@ -308,6 +308,8 @@ unit unit-bench:
 			-d ${.CURDIR}/unittests/hostkeys/testdata $${ARGS}; \
 		$$V ${.OBJDIR}/unittests/match/test_match $${ARGS}; \
 		$$V ${.OBJDIR}/unittests/misc/test_misc $${ARGS}; \
+		$$V ${.OBJDIR}/unittests/pkcs11/test_pkcs11 \
+			-d ${.OBJDIR}/unittests/pkcs11 $${ARGS}; \
 		$$V ${.OBJDIR}/unittests/servconf/test_servconf $${ARGS}; \
 		$$V ${.OBJDIR}/unittests/crypto/test_crypto \
 			-d ${.CURDIR}/unittests/crypto/testdata $${ARGS}; \

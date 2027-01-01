@@ -3482,6 +3482,12 @@ if test "x$enable_pkcs11" = "xyes" ; then
 	AC_DEFINE([ENABLE_PKCS11], [], [Enable for PKCS#11 support])
 fi
 AC_MSG_RESULT([$enable_pkcs11])
+if test "x$enable_pkcs11" = "xyes" -a "x$openssl" = "xyes" ; then
+	AC_SUBST([P11_DUMMY_LIBRARY], [regress/unittests/pkcs11/p11-dummy.so])
+else
+	# Do not try to build p11-dummy library.
+	AC_SUBST([P11_DUMMY_LIBRARY], [""])
+fi
 
 AC_MSG_CHECKING([whether to enable U2F])
 if test "x$enable_sk" = "xyes" ; then
