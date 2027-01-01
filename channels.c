@@ -2716,6 +2716,12 @@ channel_handle_efd_write(struct ssh *ssh, Channel *c)
 	if (len <= 0) {
 		debug2("channel %d: closing write-efd %d", c->self, c->efd);
 		channel_close_fd(ssh, c, &c->efd);
+		/*
+		 * Unwritten data will never drain now; treat it as consumed
+		 * so the peer gets its window back.
+		 */
+		c->local_consumed += sshbuf_len(c->extended);
+		sshbuf_reset(c->extended);
 	} else {
 		if ((r = sshbuf_consume(c->extended, len)) != 0)
 			fatal_fr(r, "channel %i: consume", c->self);
@@ -4003,33 +4009,34 @@ channel_input_extended_data(int type, uint32_t seq, struct ssh *ssh)
 			    "after EOF on channel %d.", c->self);
 	}
 
-	if ((r = sshpkt_get_u32(ssh, &tcode)) != 0) {
-		error_fr(r, "parse tcode");
+	if ((r = sshpkt_get_u32(ssh, &tcode)) != 0 ||
+	    (r = sshpkt_get_string_direct(ssh, &data, &data_len)) != 0 ||
+	    (r = sshpkt_get_end(ssh)) != 0) {
+		error_fr(r, "parse extended data");
 		ssh_packet_disconnect(ssh, "Invalid extended_data message");
 	}
+	if (data_len > c->local_window) {
+		logit("channel %d: rcvd too much extended_data %zu, win %u",
+		    c->self, data_len, c->local_window);
+		return 0;
+	}
+	c->local_window -= data_len;
 	if (c->efd == -1 ||
 	    c->extended_usage != CHAN_EXTENDED_WRITE ||
 	    tcode != SSH2_EXTENDED_DATA_STDERR) {
 		channel_noisylog(ssh, SYSLOG_LEVEL_INFO,
 		    "channel %d: bad ext data", c->self);
-		return 0;
-	}
-	if ((r = sshpkt_get_string_direct(ssh, &data, &data_len)) != 0 ||
-            (r = sshpkt_get_end(ssh)) != 0) {
-		error_fr(r, "parse data");
-		ssh_packet_disconnect(ssh, "Invalid extended_data message");
-	}
-
-	if (data_len > c->local_window) {
-		logit("channel %d: rcvd too much extended_data %zu, win %u",
-		    c->self, data_len, c->local_window);
+		/*
+		 * Treat discarded data as consumed so the peer gets window
+		 * updates and does not stall the rest of the channel.
+		 */
+		c->local_consumed += data_len;
 		return 0;
 	}
 	debug2("channel %d: rcvd ext data %zu", c->self, data_len);
 	/* XXX sshpkt_getb? */
 	if ((r = sshbuf_put(c->extended, data, data_len)) != 0)
 		error_fr(r, "append");
-	c->local_window -= data_len;
 	return 0;
 }
 
