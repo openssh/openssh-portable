@@ -39,6 +39,7 @@
 
 #include <sys/types.h>
 
+#include <limits.h>
 #include <string.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -351,12 +352,18 @@ cipher_crypt(struct sshcipher_ctx *cc, u_int seqnr, u_char *dest,
 		return chachapoly_crypt(cc->cp_ctx, seqnr, dest, src,
 		    len, aadlen, authlen, cc->encrypt);
 	}
+	if (aadlen > UINT_MAX - len)
+		return SSH_ERR_INVALID_ARGUMENT;
 	if ((cc->cipher->flags & CFLAG_NONE) != 0) {
+		if (authlen != 0)
+			return SSH_ERR_INVALID_ARGUMENT;
 		memcpy(dest, src, aadlen + len);
 		return 0;
 	}
 #ifndef WITH_OPENSSL
 	if ((cc->cipher->flags & CFLAG_AESCTR) != 0) {
+		if (authlen != 0 || len % cc->cipher->block_size != 0)
+			return SSH_ERR_INVALID_ARGUMENT;
 		if (aadlen)
 			memcpy(dest, src, aadlen);
 		aesctr_encrypt_bytes(&cc->ac_ctx, src + aadlen,
@@ -365,11 +372,14 @@ cipher_crypt(struct sshcipher_ctx *cc, u_int seqnr, u_char *dest,
 	}
 	return SSH_ERR_INVALID_ARGUMENT;
 #else
+	if (authlen != cipher_authlen(cc->cipher) ||
+	    len > (u_int)INT_MAX || aadlen > (u_int)INT_MAX ||
+	    aadlen + len > UINT_MAX - authlen ||
+	    len % cc->cipher->block_size != 0)
+		return SSH_ERR_INVALID_ARGUMENT;
 	if (authlen) {
 		u_char lastiv[1];
 
-		if (authlen != cipher_authlen(cc->cipher))
-			return SSH_ERR_INVALID_ARGUMENT;
 		/* increment IV */
 		if (EVP_CIPHER_CTX_ctrl(cc->evp, EVP_CTRL_GCM_IV_GEN,
 		    1, lastiv) <= 0)
@@ -386,16 +396,20 @@ cipher_crypt(struct sshcipher_ctx *cc, u_int seqnr, u_char *dest,
 			return SSH_ERR_LIBCRYPTO_ERROR;
 		memcpy(dest, src, aadlen);
 	}
-	if (len % cc->cipher->block_size)
-		return SSH_ERR_INVALID_ARGUMENT;
 	if (EVP_Cipher(cc->evp, dest + aadlen, (u_char *)src + aadlen,
 	    len) < 0)
 		return SSH_ERR_LIBCRYPTO_ERROR;
 	if (authlen) {
 		/* compute tag (on encrypt) or verify tag (on decrypt) */
-		if (EVP_Cipher(cc->evp, NULL, NULL, 0) < 0)
-			return cc->encrypt ?
-			    SSH_ERR_LIBCRYPTO_ERROR : SSH_ERR_MAC_INVALID;
+		if (EVP_Cipher(cc->evp, NULL, NULL, 0) < 0) {
+			if (cc->encrypt)
+				return SSH_ERR_LIBCRYPTO_ERROR;
+			if (aadlen)
+				explicit_bzero(dest, aadlen);
+			if (len)
+				explicit_bzero(dest + aadlen, len);
+			return SSH_ERR_MAC_INVALID;
+		}
 		if (cc->encrypt &&
 		    EVP_CIPHER_CTX_ctrl(cc->evp, EVP_CTRL_GCM_GET_TAG,
 		    authlen, dest + aadlen + len) <= 0)

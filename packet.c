@@ -1826,8 +1826,10 @@ ssh_packet_read_poll2(struct ssh *ssh, u_char *typep, uint32_t *seqnr_p)
 	    &cp)) != 0)
 		goto out;
 	if ((r = cipher_crypt(state->receive_context, state->p_read.seqnr, cp,
-	    sshbuf_ptr(state->input), need, aadlen, authlen)) != 0)
+	    sshbuf_ptr(state->input), need, aadlen, authlen)) != 0) {
+		sshbuf_reset(state->incoming_packet);
 		goto out;
+	}
 	if ((r = sshbuf_consume(state->input, aadlen + need + authlen)) != 0)
 		goto out;
 	if (mac && mac->enabled) {
