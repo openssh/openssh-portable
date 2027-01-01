@@ -1968,6 +1968,7 @@ cert_parse(struct sshbuf *b, struct sshkey *key, struct sshbuf *certbuf,
 		if ((ret = sshbuf_get_cstring(principals, &principal,
 		    &principal_len)) != 0 ||
 		    principal_len > SSHKEY_CERT_MAX_PRINCIPAL_LENGTH) {
+			free(principal);
 			ret = SSH_ERR_INVALID_FORMAT;
 			goto out;
 		}
