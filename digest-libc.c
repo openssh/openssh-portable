@@ -49,10 +49,6 @@
 #include "sshbuf.h"
 #include "digest.h"
 
-typedef void md_init_fn(void *mdctx);
-typedef void md_update_fn(void *mdctx, const uint8_t *m, size_t mlen);
-typedef void md_final_fn(uint8_t[], void *mdctx);
-
 struct ssh_digest_ctx {
 	int alg;
 	void *mdctx;
@@ -64,9 +60,6 @@ struct ssh_digest {
 	size_t block_len;
 	size_t digest_len;
 	size_t ctx_len;
-	md_init_fn *md_init;
-	md_update_fn *md_update;
-	md_final_fn *md_final;
 };
 
 /* NB. Indexed directly by algorithm number */
@@ -76,50 +69,35 @@ const struct ssh_digest digests[SSH_DIGEST_MAX] = {
 		"MD5",
 		MD5_BLOCK_LENGTH,
 		MD5_DIGEST_LENGTH,
-		sizeof(MD5_CTX),
-		(md_init_fn *) MD5Init,
-		(md_update_fn *) MD5Update,
-		(md_final_fn *) MD5Final
+		sizeof(MD5_CTX)
 	},
 	{
 		SSH_DIGEST_SHA1,
 		"SHA1",
 		SHA1_BLOCK_LENGTH,
 		SHA1_DIGEST_LENGTH,
-		sizeof(SHA1_CTX),
-		(md_init_fn *) SHA1Init,
-		(md_update_fn *) SHA1Update,
-		(md_final_fn *) SHA1Final
+		sizeof(SHA1_CTX)
 	},
 	{
 		SSH_DIGEST_SHA256,
 		"SHA256",
 		SHA256_BLOCK_LENGTH,
 		SHA256_DIGEST_LENGTH,
-		sizeof(SHA2_CTX),
-		(md_init_fn *) SHA256Init,
-		(md_update_fn *) SHA256Update,
-		(md_final_fn *) SHA256Final
+		sizeof(SHA2_CTX)
 	},
 	{
 		SSH_DIGEST_SHA384,
 		"SHA384",
 		SHA384_BLOCK_LENGTH,
 		SHA384_DIGEST_LENGTH,
-		sizeof(SHA2_CTX),
-		(md_init_fn *) SHA384Init,
-		(md_update_fn *) SHA384Update,
-		(md_final_fn *) SHA384Final
+		sizeof(SHA2_CTX)
 	},
 	{
 		SSH_DIGEST_SHA512,
 		"SHA512",
 		SHA512_BLOCK_LENGTH,
 		SHA512_DIGEST_LENGTH,
-		sizeof(SHA2_CTX),
-		(md_init_fn *) SHA512Init,
-		(md_update_fn *) SHA512Update,
-		(md_final_fn *) SHA512Final
+		sizeof(SHA2_CTX)
 	}
 };
 
@@ -182,7 +160,27 @@ ssh_digest_start(int alg)
 		return NULL;
 	}
 	ret->alg = alg;
-	digest->md_init(ret->mdctx);
+	switch (alg) {
+	case SSH_DIGEST_MD5:
+		MD5Init(ret->mdctx);
+		break;
+	case SSH_DIGEST_SHA1:
+		SHA1Init(ret->mdctx);
+		break;
+	case SSH_DIGEST_SHA256:
+		SHA256Init(ret->mdctx);
+		break;
+	case SSH_DIGEST_SHA384:
+		SHA384Init(ret->mdctx);
+		break;
+	case SSH_DIGEST_SHA512:
+		SHA512Init(ret->mdctx);
+		break;
+	default:
+		free(ret->mdctx);
+		free(ret);
+		return NULL;
+	}
 	return ret;
 }
 
@@ -204,7 +202,25 @@ ssh_digest_update(struct ssh_digest_ctx *ctx, const void *m, size_t mlen)
 
 	if (digest == NULL)
 		return SSH_ERR_INVALID_ARGUMENT;
-	digest->md_update(ctx->mdctx, m, mlen);
+	switch (ctx->alg) {
+	case SSH_DIGEST_MD5:
+		MD5Update(ctx->mdctx, m, mlen);
+		break;
+	case SSH_DIGEST_SHA1:
+		SHA1Update(ctx->mdctx, m, mlen);
+		break;
+	case SSH_DIGEST_SHA256:
+		SHA256Update(ctx->mdctx, m, mlen);
+		break;
+	case SSH_DIGEST_SHA384:
+		SHA384Update(ctx->mdctx, m, mlen);
+		break;
+	case SSH_DIGEST_SHA512:
+		SHA512Update(ctx->mdctx, m, mlen);
+		break;
+	default:
+		return SSH_ERR_INVALID_ARGUMENT;
+	}
 	return 0;
 }
 
@@ -225,7 +241,25 @@ ssh_digest_final(struct ssh_digest_ctx *ctx, u_char *d, size_t dlen)
 		return SSH_ERR_INVALID_ARGUMENT;
 	if (dlen < digest->digest_len) /* No truncation allowed */
 		return SSH_ERR_INVALID_ARGUMENT;
-	digest->md_final(d, ctx->mdctx);
+	switch (ctx->alg) {
+	case SSH_DIGEST_MD5:
+		MD5Final(d, ctx->mdctx);
+		break;
+	case SSH_DIGEST_SHA1:
+		SHA1Final(d, ctx->mdctx);
+		break;
+	case SSH_DIGEST_SHA256:
+		SHA256Final(d, ctx->mdctx);
+		break;
+	case SSH_DIGEST_SHA384:
+		SHA384Final(d, ctx->mdctx);
+		break;
+	case SSH_DIGEST_SHA512:
+		SHA512Final(d, ctx->mdctx);
+		break;
+	default:
+		return SSH_ERR_INVALID_ARGUMENT;
+	}
 	return 0;
 }
 
