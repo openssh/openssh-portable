@@ -54,6 +54,9 @@ platform_pledge_sftp_server(void)
 #ifdef USE_SOLARIS_PRIVS
 	solaris_drop_privs_pinfo_net_fork_exec();
 #endif
+#ifdef LINUX_LANDLOCK
+	linux_landlock_sftp_server();
+#endif
 }
 
 /*

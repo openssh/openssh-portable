@@ -1045,6 +1045,10 @@ int main(void) { if (NSVersionOfRunTimeLibrary("System") >= (60 << 16))
 	    ])
 	AC_CHECK_HEADERS([linux/seccomp.h linux/filter.h linux/audit.h], [],
 	    [], [#include <linux/types.h>])
+	AC_CHECK_DECL([LANDLOCK_ACCESS_FS_REFER],
+	    [AC_DEFINE([LINUX_LANDLOCK], [1],
+		[Restrict processes using Linux Landlock])],
+	    [], [#include <linux/landlock.h>])
 	# Obtain MIPS ABI
 	case "$host" in
 	mips*)

@@ -30,6 +30,10 @@ void oom_adjust_restore(void);
 void oom_adjust_setup(void);
 #endif
 
+#ifdef LINUX_LANDLOCK
+void linux_landlock_sftp_server(void);
+#endif
+
 #ifdef LINUX_MEMLOCK_ONFAULT
 void memlock_onfault_setup(void);
 #endif
