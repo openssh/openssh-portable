@@ -321,7 +321,11 @@ auth_log(struct ssh *ssh, int authenticated, int partial,
 	}
 #endif
 #if defined(CUSTOM_FAILED_LOGIN) && defined(WITH_AIXAUTHENTICATE)
-	if (authenticated)
+	/*
+	 * Users with rlogin=false are recorded later, once do_exec() has
+	 * decided whether the session is permitted.
+	 */
+	if (authenticated && aix_rlogin)
 		sys_auth_record_login(authctxt->user,
 		    auth_get_canonical_hostname(ssh, options.use_dns), "ssh",
 		    loginmsg);

@@ -1027,6 +1027,26 @@ mm_audit_run_command(const char *command)
 }
 #endif /* SSH_AUDIT_EVENTS */
 
+#ifdef WITH_AIXAUTHENTICATE
+/* Ask the monitor to record the AIX rlogin check result for this user */
+void
+mm_aix_record_rlogin(int allowed)
+{
+	struct sshbuf *m;
+	int r;
+
+	debug3_f("entering allowed %d", allowed);
+
+	if ((m = sshbuf_new()) == NULL)
+		fatal_f("sshbuf_new failed");
+	if ((r = sshbuf_put_u8(m, allowed != 0)) != 0)
+		fatal_fr(r, "buffer error");
+
+	mm_request_send(pmonitor->m_recvfd, MONITOR_REQ_AIX_RLOGIN, m);
+	sshbuf_free(m);
+}
+#endif /* WITH_AIXAUTHENTICATE */
+
 #ifdef GSSAPI
 OM_uint32
 mm_ssh_gssapi_server_ctx(Gssctxt **ctx, gss_OID goid)

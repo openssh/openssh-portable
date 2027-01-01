@@ -71,6 +71,7 @@
 #include "channels.h"
 #include "session.h"
 #include "sshlogin.h"
+#include "loginrec.h"
 #include "canohost.h"
 #include "log.h"
 #include "misc.h"
@@ -141,6 +142,10 @@ int mm_answer_gss_checkmic(struct ssh *, int, struct sshbuf *);
 #ifdef SSH_AUDIT_EVENTS
 int mm_answer_audit_event(struct ssh *, int, struct sshbuf *);
 int mm_answer_audit_command(struct ssh *, int, struct sshbuf *);
+#endif
+
+#ifdef WITH_AIXAUTHENTICATE
+int mm_answer_aix_rlogin(struct ssh *, int, struct sshbuf *);
 #endif
 
 static Authctxt *authctxt;
@@ -229,6 +234,9 @@ struct mon_table mon_dispatch_postauth20[] = {
 #ifdef SSH_AUDIT_EVENTS
     {MONITOR_REQ_AUDIT_EVENT, MON_PERMIT, mm_answer_audit_event},
     {MONITOR_REQ_AUDIT_COMMAND, MON_PERMIT, mm_answer_audit_command},
+#endif
+#ifdef WITH_AIXAUTHENTICATE
+    {MONITOR_REQ_AIX_RLOGIN, MON_PERMIT, mm_answer_aix_rlogin},
 #endif
     {0, 0, NULL}
 };
@@ -1964,6 +1972,34 @@ mm_answer_audit_command(struct ssh *ssh, int socket, struct sshbuf *m)
 	return (0);
 }
 #endif /* SSH_AUDIT_EVENTS */
+
+#ifdef WITH_AIXAUTHENTICATE
+/*
+ * Record the outcome of the AIX "rlogin" attribute check made by the
+ * unprivileged child in do_exec().  loginsuccess()/loginfailed() need root
+ * so they are run here; the user and host come from the monitor's own state,
+ * not from the child.
+ */
+int
+mm_answer_aix_rlogin(struct ssh *ssh, int socket, struct sshbuf *m)
+{
+	const char *host;
+	u_char allowed;
+	int r;
+
+	debug3_f("entering");
+	if ((r = sshbuf_get_u8(m, &allowed)) != 0)
+		fatal_fr(r, "buffer error");
+
+	host = auth_get_canonical_hostname(ssh, options.use_dns);
+	if (allowed)
+		sys_auth_record_login(authctxt->pw->pw_name, host, "ssh",
+		    loginmsg);
+	else
+		record_failed_login(ssh, authctxt->pw->pw_name, host, "ssh");
+	return (0);
+}
+#endif /* WITH_AIXAUTHENTICATE */
 
 void
 monitor_clear_keystate(struct ssh *ssh, struct monitor *pmonitor)

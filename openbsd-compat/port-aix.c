@@ -93,6 +93,13 @@ aix_usrinfo(struct passwd *pw)
 
 # ifdef WITH_AIXAUTHENTICATE
 /*
+ * The user's AIX "rlogin" attribute, filled in by sys_auth_allowed_user().
+ * When 0 the user is not allowed interactive/remote-command logins, only
+ * subsystems (eg sftp); see do_exec() in session.c.
+ */
+int aix_rlogin = 1;
+
+/*
  * Remove embedded newlines in string (if any).
  * Used before logging messages returned by AIX authentication functions
  * so the message is logged on one line.
@@ -254,7 +261,18 @@ sys_auth_allowed_user(struct passwd *pw, struct sshbuf *loginmsg)
 		return 1;
 	}
 
-	result = loginrestrictions(pw->pw_name, S_RLOGIN, NULL, &msg);
+	/*
+	 * Record the "rlogin" attribute rather than rejecting on it here, so
+	 * that rlogin=false users can still use subsystems such as sftp.  The
+	 * attribute is enforced in do_exec().  Mode 0 makes loginrestrictions
+	 * check everything except the rlogin attribute.
+	 */
+	aix_rlogin = 1;
+	if (getuserattr(pw->pw_name, S_RLOGINCHK, &aix_rlogin, SEC_BOOL) == -1)
+		aix_rlogin = 1;
+	debug3("AIX rlogin attribute for %s: %d", pw->pw_name, aix_rlogin);
+
+	result = loginrestrictions(pw->pw_name, 0, NULL, &msg);
 	if (result == 0)
 		permitted = 1;
 	/*
