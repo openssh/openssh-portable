@@ -9,3 +9,6 @@ djm@mindrot.org sk-ecdsa-sha2-nistp256@openssh.com AAAAInNrLWVjZHNhLXNoYTItbmlzd
 
 tim@multitalents.net ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC/L8E1DfiZ9cHzygqx0IzRCSAlmh4tXH7mZPwWZEY1L
 
+# 2027 keys
+djm@mindrot.org ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQAAAAIbmlzdHAzODQAAABhBHjd6hVyaqqwZkhtqs2+eNBGfjR3eLP4a1w8hACZrrt8l77t8m77bBoYXb13btPHO9NzC/k319RvdMsCL8mS5PFAICQx3NYSyKVxiix2QD83uKSuhLurWvRRv703ffuOJA==
+
