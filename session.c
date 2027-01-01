@@ -538,6 +538,8 @@ int
 do_exec_pty(struct ssh *ssh, Session *s, const char *command)
 {
 	int fdout, ptyfd, ttyfd, ptymaster;
+	int sync_pipe[2];
+	char sync_buf;
 	pid_t pid;
 
 	if (s == NULL)
@@ -565,18 +567,29 @@ do_exec_pty(struct ssh *ssh, Session *s, const char *command)
 		return -1;
 	}
 
+	/* Synchronize parent and child to avoid pty close race */
+	if (pipe(sync_pipe) == -1) {
+		error_f("pipe: %s", strerror(errno));
+		close(fdout);
+		close(ptymaster);
+		return -1;
+	}
+
 	/* Fork the child. */
 	switch ((pid = fork())) {
 	case -1:
 		error_f("fork: %.100s", strerror(errno));
 		close(fdout);
 		close(ptymaster);
+		close(sync_pipe[0]);
+		close(sync_pipe[1]);
 		return -1;
 	case 0:
 		is_child = 1;
 
 		close(fdout);
 		close(ptymaster);
+		close(sync_pipe[1]);
 
 		/* Close the master side of the pseudo tty. */
 		close(ptyfd);
@@ -595,6 +608,10 @@ do_exec_pty(struct ssh *ssh, Session *s, const char *command)
 		/* Close the extra descriptor for the pseudo tty. */
 		close(ttyfd);
 
+		/* Wait for parent to close its copy of slave tty */
+		(void)read(sync_pipe[0], &sync_buf, 1);
+		close(sync_pipe[0]);
+
 		/* record login, etc. similar to login(1) */
 #ifndef HAVE_OSF_SIA
 		do_login(ssh, s, command);
@@ -609,6 +626,8 @@ do_exec_pty(struct ssh *ssh, Session *s, const char *command)
 		break;
 	}
 
+	close(sync_pipe[0]);
+
 #ifdef HAVE_CYGWIN
 	cygwin_set_impersonation_token(INVALID_HANDLE_VALUE);
 #endif
@@ -617,6 +636,9 @@ do_exec_pty(struct ssh *ssh, Session *s, const char *command)
 
 	/* Parent.  Close the slave side of the pseudo tty. */
 	close(ttyfd);
+
+	/* Signal child that slave tty is closed */
+	close(sync_pipe[1]);
 
 	/* Enter interactive session. */
 	s->ptymaster = ptymaster;
