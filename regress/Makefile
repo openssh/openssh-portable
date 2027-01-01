@@ -53,6 +53,7 @@ LTESTS= 	connect \
 		keygen-comment \
 		keygen-convert \
 		keygen-knownhosts \
+		keygen-longpath \
 		keygen-moduli \
 		keygen-sshfp \
 		key-options \
