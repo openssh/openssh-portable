@@ -134,11 +134,17 @@ getcwd(char *pt, size_t size)
 		 * possible component name, plus a trailing NUL.
 		 */
 		if (bup + 3  + MAXNAMLEN + 1 >= eup) {
+			size_t off = (size_t)(bup - up);
 			char *nup;
 
-			if ((nup = realloc(up, upsize *= 2)) == NULL)
+			if (upsize > SIZE_MAX / 2) {
+				errno = ENOMEM;
 				goto err;
-			bup = nup + (bup - up);
+			}
+			upsize *= 2;
+			if ((nup = realloc(up, upsize)) == NULL)
+				goto err;
+			bup = nup + off;
 			up = nup;
 			eup = up + upsize;
 		}
@@ -190,7 +196,7 @@ getcwd(char *pt, size_t size)
 		 * leading slash.
 		 */
 		if (bpt - pt < dp->d_namlen + (first ? 1 : 2)) {
-			size_t len;
+			size_t len, off;
 			char *npt;
 
 			if (!ptsize) {
@@ -198,9 +204,15 @@ getcwd(char *pt, size_t size)
 				goto err;
 			}
 			len = ept - bpt;
-			if ((npt = realloc(pt, ptsize *= 2)) == NULL)
+			off = (size_t)(bpt - pt);
+			if (ptsize > SIZE_MAX / 2) {
+				errno = ENOMEM;
 				goto err;
-			bpt = npt + (bpt - pt);
+			}
+			ptsize *= 2;
+			if ((npt = realloc(pt, ptsize)) == NULL)
+				goto err;
+			bpt = npt + off;
 			pt = npt;
 			ept = pt + ptsize;
 			memmove(ept - len, bpt, len);

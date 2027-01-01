@@ -99,7 +99,7 @@ inet_aton(const char *cp, struct in_addr *addr)
 		 * Values are specified as for C:
 		 * 0x=hex, 0=octal, isdigit=decimal.
 		 */
-		if (!isdigit(c))
+		if (!isdigit((u_char)c))
 			return (0);
 		val = 0; base = 10;
 		if (c == '0') {

@@ -135,7 +135,8 @@ setenv(const char *name, const char *value, int rewrite)
 {
 	char *C, **P;
 	const char *np;
-	int l_value, offset = 0;
+	size_t l_name, l_value;
+	int offset = 0;
 
 	for (np = name; *np && *np != '='; ++np)
 		;
@@ -146,8 +147,13 @@ setenv(const char *name, const char *value, int rewrite)
 	}
 #endif
 
+	l_name = (size_t)(np - name);
+	if (l_name > (size_t)INT_MAX) {
+		errno = ENOMEM;
+		return (-1);
+	}
 	l_value = strlen(value);
-	if ((C = __findenv(name, (int)(np - name), &offset)) != NULL) {
+	if ((C = __findenv(name, (int)l_name, &offset)) != NULL) {
 		int tmpoff = offset + 1;
 		if (!rewrite)
 			return (0);
@@ -159,7 +165,7 @@ setenv(const char *name, const char *value, int rewrite)
 		}
 #endif
 		/* could be set multiple times */
-		while (__findenv(name, (int)(np - name), &tmpoff)) {
+		while (__findenv(name, (int)l_name, &tmpoff)) {
 			for (P = &environ[tmpoff];; ++P)
 				if (!(*P = *(P + 1)))
 					break;
@@ -170,17 +176,25 @@ setenv(const char *name, const char *value, int rewrite)
 		for (P = environ; *P != NULL; P++)
 			;
 		cnt = P - environ;
-		P = (char **)realloc(lastenv, sizeof(char *) * (cnt + 2));
-		if (!P)
+		if (cnt > (size_t)INT_MAX - 2) {
+			errno = ENOMEM;
+			return (-1);
+		}
+		if ((P = reallocarray(lastenv, cnt + 2, sizeof(char *))) == NULL)
 			return (-1);
 		if (lastenv != environ)
 			memcpy(P, environ, cnt * sizeof(char *));
 		lastenv = environ = P;
-		offset = cnt;
+		offset = (int)cnt;
+		environ[cnt] = NULL;
 		environ[cnt + 1] = NULL;
 	}
+	if (l_name > SIZE_MAX - 2 || l_value > SIZE_MAX - 2 - l_name) {
+		errno = ENOMEM;
+		return (-1);
+	}
 	if (!(environ[offset] =			/* name + `=' + value */
-	    malloc((size_t)((int)(np - name) + l_value + 2))))
+	    malloc(l_name + l_value + 2)))
 		return (-1);
 	for (C = environ[offset]; (*C = *name++) && *C != '='; ++C)
 		;
