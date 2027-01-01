@@ -163,6 +163,9 @@ login_cap_t *lc;
 static int is_child = 0;
 static int in_chroot = 0;
 
+/* Comma-separated group names of the user */
+static char *user_group_names = NULL;
+
 /* File containing userauth info, if ExposeAuthInfo set */
 static char *auth_info_file = NULL;
 
@@ -1120,6 +1123,20 @@ do_setup_env(struct ssh *ssh, Session *s, const char *shell)
 		free(cp);
 	}
 
+	/*
+	 * AllowFiles/DenyFiles rules, enforced by sftp-server.  These are set
+	 * last so that neither the user nor PAM can override them.
+	 */
+	if (options.allow_files != NULL)
+		child_set_env(&env, &envsize, "SSHD_ALLOWFILES",
+		    options.allow_files);
+	if (options.deny_files != NULL)
+		child_set_env(&env, &envsize, "SSHD_DENYFILES",
+		    options.deny_files);
+	if (options.allow_files != NULL || options.deny_files != NULL)
+		child_set_env(&env, &envsize, "SSHD_FILES_GROUPS",
+		    user_group_names != NULL ? user_group_names : "");
+
 	/* SSH_CLIENT deprecated */
 	snprintf(buf, sizeof buf, "%.50s %d %d",
 	    ssh_remote_ipaddr(ssh), ssh_remote_port(ssh),
@@ -1312,11 +1329,63 @@ safely_chroot(const char *path, uid_t uid)
 	verbose("Changed root directory to \"%s\"", path);
 }
 
+/*
+ * Resolve the names of the groups the user belongs to, for sftp-server.
+ * This must be done before any chroot, which may hide /etc/group.
+ */
+static void
+resolve_user_group_names(struct passwd *pw)
+{
+	struct sshbuf *b;
+	struct group *gr;
+	gid_t *gids = NULL;
+	int i, n, ng = 16, r;
+
+	for (;;) {
+		gids = xreallocarray(gids, ng, sizeof(*gids));
+		n = ng;
+		if (getgrouplist(pw->pw_name, pw->pw_gid, gids, &n) != -1)
+			break;
+		if (n > ng)
+			ng = n;
+		else
+			ng *= 2;
+		if (ng > 65536) {
+			error_f("too many groups for user \"%s\"",
+			    pw->pw_name);
+			free(gids);
+			return;
+		}
+	}
+	if ((b = sshbuf_new()) == NULL)
+		fatal_f("sshbuf_new failed");
+	for (i = 0; i < n; i++) {
+		if ((gr = getgrgid(gids[i])) == NULL)
+			continue;
+		if ((r = sshbuf_putf(b, "%s%s", sshbuf_len(b) ? "," : "",
+		    gr->gr_name)) != 0)
+			fatal_fr(r, "sshbuf_putf");
+	}
+	free(user_group_names);
+	if ((user_group_names = sshbuf_dup_string(b)) == NULL)
+		fatal_f("sshbuf_dup_string failed");
+	sshbuf_free(b);
+	free(gids);
+}
+
 /* Set login name, uid, gid, and groups. */
 void
 do_setusercontext(struct passwd *pw)
 {
 	char uidstr[32], *chroot_path, *tmp;
+
+	/*
+	 * Only resolve once: this is called again after the chroot, where
+	 * the group database may no longer be reachable.
+	 */
+	if ((options.allow_files != NULL || options.deny_files != NULL) &&
+	    user_group_names == NULL)
+		resolve_user_group_names(pw);
 
 	platform_setusercontext(pw);
 

@@ -49,7 +49,562 @@
 #include "sftp.h"
 #include "sftp-common.h"
 
+/*
+ * AllowFiles/DenyFiles support.
+ *
+ * sshd passes the AllowFiles and DenyFiles rules to sftp-server in the
+ * SSHD_ALLOWFILES and SSHD_DENYFILES environment variables.  Each rule has
+ * the form "[!][+]name:path[,path...]", where name is a user, or a group when
+ * preceded by '+', or '*' for everyone, and '!' means everyone except name.
+ * A request is checked, once its path has been resolved, only for users that
+ * are named by a rule.
+ */
+
+struct allow_rule {
+	char *name;
+	char *paths;
+	int   is_group;
+	int   is_allow;
+	int   is_negate;
+	struct allow_rule *next;
+};
+
+struct deny_rule {
+	char *name;
+	char *paths;
+	int   is_group;
+	int   is_deny;
+	int   is_negate;
+	struct deny_rule *next;
+};
+
+static struct allow_rule *allow_rules = NULL;
+static struct deny_rule  *deny_rules  = NULL;
+
+/* Authenticated username, populated once at sftp-server startup. */
+static char *login_user = NULL;
+
+/* Set if sshd passed AllowFiles/DenyFiles rules for this user. */
+static int allow_files, deny_files;
+
+/* Names of the groups login_user belongs to, resolved once at startup. */
+static char **user_groups = NULL;
+static int num_user_groups = 0;
+
+/* --- path matching ---------------------------------------------------- */
+
 char *sftp_realpath(const char *, char *); /* sftp-realpath.c */
+
+/*
+ * Resolve symbolic links, "." and ".." so that requested paths and rule
+ * paths are compared in the same form.  Returns 0 on success.
+ */
+static int
+resolve_path(const char *path, char *resolved)
+{
+	return sftp_realpath(path, resolved) == NULL ? -1 : 0;
+}
+
+/*
+ * Match path (a resolved path) against a rule containing '*'.  The rule is
+ * a glob in which an asterisk also matches a slash, so a rule such as
+ * "/dir/" followed by an asterisk matches "/dir" and everything beneath it.
+ */
+static int
+path_matches_pattern(const char *rule, const char *path)
+{
+	char pat[PATH_MAX], resolved[PATH_MAX], tmp[PATH_MAX + 1];
+	char *star, *slash;
+
+	if (strlcpy(pat, rule, sizeof(pat)) >= sizeof(pat))
+		return 0;
+	/* Resolve the directory part before the first '*' */
+	star = strchr(pat, '*');
+	for (slash = star; slash > pat && *slash != '/'; slash--)
+		;
+	if (slash > pat && *slash == '/') {
+		*slash = '\0';
+		if (resolve_path(pat, resolved) == 0 &&
+		    strcmp(resolved, "/") != 0) {
+			if (snprintf(tmp, sizeof(tmp), "%s/%s", resolved,
+			    slash + 1) < (int)sizeof(tmp))
+				strlcpy(pat, tmp, sizeof(pat));
+			else
+				*slash = '/';
+		} else
+			*slash = '/';
+	}
+	if (match_pattern(path, pat))
+		return 1;
+	/* So that a rule for "/dir/" plus asterisk also matches "/dir" */
+	snprintf(tmp, sizeof(tmp), "%s/", path);
+	return match_pattern(tmp, pat);
+}
+
+/*
+ * Returns 1 if path (a resolved path) is matched by one of the
+ * comma-separated rules in paths.  A rule without '*' matches that
+ * directory or file exactly and, for a request that is not a directory,
+ * the files directly inside the directory.
+ */
+static int
+path_matches_list(char *paths, char *path)
+{
+	char *copy, *cp, *rule, *slash, resolved[PATH_MAX];
+	struct stat st;
+	size_t len;
+	int is_dir, rc = 0;
+
+	if (paths == NULL || path == NULL) {
+		debug3("paths or path empty");
+		return 0;
+	}
+	is_dir = stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+	copy = cp = xstrdup(paths);
+	while (rc == 0 && (rule = strsep(&cp, ",")) != NULL) {
+		if (*rule == '\0')
+			continue;
+		if (strchr(rule, '*') != NULL) {
+			rc = path_matches_pattern(rule, path);
+			continue;
+		}
+		for (len = strlen(rule); len > 1 && rule[len - 1] == '/';)
+			rule[--len] = '\0';
+		if (resolve_path(rule, resolved) == -1)
+			strlcpy(resolved, rule, sizeof(resolved));
+		if (strcmp(resolved, path) == 0)
+			rc = 1;
+		else if (!is_dir && (slash = strrchr(path, '/')) != NULL) {
+			len = slash == path ? 1 : (size_t)(slash - path);
+			rc = strlen(resolved) == len &&
+			    strncmp(resolved, path, len) == 0;
+		}
+	}
+	free(copy);
+	return rc;
+}
+
+/* --- list management -------------------------------------------------- */
+
+static void
+add_allow_rule(char *name, char *paths, int is_allow, int is_negate,
+    int is_group)
+{
+	struct allow_rule *n, *tail;
+
+	n = xcalloc(1, sizeof(*n));
+	n->name = xstrdup(name);
+	n->paths = xstrdup(paths);
+	n->is_allow = is_allow;
+	n->is_negate = is_negate;
+	n->is_group = is_group;
+	if (allow_rules == NULL) {
+		allow_rules = n;
+		return;
+	}
+	for (tail = allow_rules; tail->next != NULL; tail = tail->next)
+		;
+	tail->next = n;
+}
+
+static void
+add_deny_rule(char *name, char *paths, int is_deny, int is_negate,
+    int is_group)
+{
+	struct deny_rule *n, *tail;
+
+	n = xcalloc(1, sizeof(*n));
+	n->name = xstrdup(name);
+	n->paths = xstrdup(paths);
+	n->is_deny = is_deny;
+	n->is_negate = is_negate;
+	n->is_group = is_group;
+	if (deny_rules == NULL) {
+		deny_rules = n;
+		return;
+	}
+	for (tail = deny_rules; tail->next != NULL; tail = tail->next)
+		;
+	tail->next = n;
+}
+
+/*
+ * Remove blanks before a comma, and after a comma when a path follows, so
+ * that "name:/a, /b" is read as one rule with two paths and not as a rule
+ * followed by a stray "/b".  A blank before anything else still starts a
+ * new rule, as in "name:/a, name2:/b".
+ */
+static void
+trim_comma_blanks(char *s)
+{
+	char *src, *dst, *p;
+
+	for (src = dst = s; *src != '\0'; src++) {
+		if (*src == ' ' || *src == '\t') {
+			for (p = src; *p == ' ' || *p == '\t'; p++)
+				;
+			if (*p == ',' || (dst > s && dst[-1] == ',' &&
+			    p[strcspn(p, ":/ \t")] != ':'))
+				continue;
+		}
+		*dst++ = *src;
+	}
+	*dst = '\0';
+}
+
+/*
+ * parse_allow_rules, parse_deny_rules: parse space-separated "name:path"
+ * rules and build the corresponding linked lists.  Called once at startup.
+ */
+static void
+parse_allow_rules(char *allow)
+{
+	char *copy, *tok, *rest, *name, *paths;
+	int is_group, is_negate, is_allow;
+
+	if (allow == NULL || *allow == '\0')
+		return;
+	copy = xstrdup(allow);
+	trim_comma_blanks(copy);
+	rest = copy;
+	while ((tok = strsep(&rest, " \t")) != NULL) {
+		if (*tok == '\0')
+			continue;
+		is_group = is_negate = 0;
+		is_allow = 1;
+		name = tok;
+		if (*name == '!') {
+			is_allow = 0;
+			is_negate = 1;
+			name++;
+		}
+		if (*name == '+') {
+			is_group = 1;
+			name++;
+		}
+		paths = strchr(name, ':');
+		if (paths == NULL || paths == name ||
+		    *(paths+1) == '\0') {
+			error("AllowFiles: bad rule \"%s\"", tok);
+			continue;
+		}
+		*paths++ = '\0';
+		add_allow_rule(name, paths, is_allow, is_negate, is_group);
+	}
+	free(copy);
+}
+
+static void
+parse_deny_rules(char *deny)
+{
+	char *copy, *tok, *rest, *name, *paths;
+	int is_group, is_negate, is_deny;
+
+	if (deny == NULL || *deny == '\0')
+		return;
+	copy = xstrdup(deny);
+	trim_comma_blanks(copy);
+	rest = copy;
+	while ((tok = strsep(&rest, " \t")) != NULL) {
+		if (*tok == '\0')
+			continue;
+		is_group = is_negate = 0;
+		is_deny = 1;
+		name = tok;
+		if (*name == '!') {
+			is_deny = 0;
+			is_negate = 1;
+			name++;
+		}
+		if (*name == '+') {
+			is_group = 1;
+			name++;
+		}
+		paths = strchr(name, ':');
+		if (paths == NULL || paths == name ||
+		    *(paths+1) == '\0') {
+			error("DenyFiles: bad rule \"%s\"", tok);
+			continue;
+		}
+		*paths++ = '\0';
+		add_deny_rule(name, paths, is_deny, is_negate, is_group);
+	}
+	free(copy);
+}
+
+/* --- list lookup ------------------------------------------------------ */
+
+/*
+ * The name lookups below ignore "!" (negate) rules, which have their own.
+ * A rule is only found when is_group says it is the same kind of rule as
+ * the name being looked up, so that a user rule "dev" and a group rule
+ * "+dev" are different rules.
+ */
+
+static char *
+find_allow_paths(char *name, int is_group)
+{
+	struct allow_rule *n;
+
+	for (n = allow_rules; n != NULL; n = n->next)
+		if (!n->is_negate && n->is_group == is_group &&
+		    strcmp(n->name, name) == 0)
+			return n->paths;
+	return NULL;
+}
+
+static char *
+find_deny_paths(char *name, int is_group)
+{
+	struct deny_rule *n;
+
+	for (n = deny_rules; n != NULL; n = n->next)
+		if (!n->is_negate && n->is_group == is_group &&
+		    strcmp(n->name, name) == 0)
+			return n->paths;
+	return NULL;
+}
+
+static int
+find_allow_flag(char *name, int is_group)
+{
+	struct allow_rule *n;
+
+	for (n = allow_rules; n != NULL; n = n->next)
+		if (!n->is_negate && n->is_group == is_group &&
+		    strcmp(n->name, name) == 0)
+			return n->is_allow;
+	return 0;
+}
+
+static int
+find_deny_flag(char *name, int is_group)
+{
+	struct deny_rule *n;
+
+	for (n = deny_rules; n != NULL; n = n->next)
+		if (!n->is_negate && n->is_group == is_group &&
+		    strcmp(n->name, name) == 0)
+			return n->is_deny;
+	return 0;
+}
+
+/*
+ * Returns 1 if a rule's name refers to the login user, or to one of the
+ * user's groups when is_group is set.
+ */
+static int
+rule_name_matches_user(const char *name, int is_group, const char *user)
+{
+	int i;
+
+	if (!is_group)
+		return strcmp(name, user) == 0;
+	for (i = 0; i < num_user_groups; i++)
+		if (strcmp(name, user_groups[i]) == 0)
+			return 1;
+	return 0;
+}
+
+/*
+ * A rule "!name:path" applies to everyone except name.  Returns 1 if such a
+ * rule covers path for user.
+ */
+static int
+allow_negate_permits(char *user, char *path)
+{
+	struct allow_rule *n;
+
+	for (n = allow_rules; n != NULL; n = n->next)
+		if (n->is_negate &&
+		    !rule_name_matches_user(n->name, n->is_group, user) &&
+		    path_matches_list(n->paths, path) == 1)
+			return 1;
+	return 0;
+}
+
+static int
+deny_negate_matches(char *user, char *path)
+{
+	struct deny_rule *n;
+
+	for (n = deny_rules; n != NULL; n = n->next)
+		if (n->is_negate &&
+		    !rule_name_matches_user(n->name, n->is_group, user) &&
+		    path_matches_list(n->paths, path) == 1)
+			return 1;
+	return 0;
+}
+
+/*
+ * Load the names of the groups login_user belongs to from the comma-separated
+ * list sshd passes in SSHD_FILES_GROUPS.  sshd resolves them before any
+ * chroot, when /etc/group is still reachable.
+ */
+static void
+load_user_groups(const char *list)
+{
+	char *copy, *p, *name;
+	const char *cp;
+	int n = 1;
+
+	for (cp = list; *cp != '\0'; cp++)
+		if (*cp == ',')
+			n++;
+	user_groups = xcalloc(n, sizeof(*user_groups));
+	p = copy = xstrdup(list);
+	while ((name = strsep(&p, ",")) != NULL) {
+		if (*name != '\0')
+			user_groups[num_user_groups++] = xstrdup(name);
+	}
+	free(copy);
+}
+
+/* --- decision functions ----------------------------------------------- */
+
+/*
+ * allow_permits: returns 1 if path is allowed, 0 if denied.
+ * Rules are looked up for the user, then the user's groups, then "*", and
+ * finally any "!" rules, which apply to everyone except the name they carry.
+ */
+static int
+allow_permits(char *path, char *user)
+{
+	char *user_paths, *all_paths, *group_paths;
+	int rc = 0, matched, is_allow;
+	int i;
+	char resolved[PATH_MAX];
+
+	if (resolve_path(path, resolved) == -1) {
+		debug("AllowFiles: cannot resolve \"%.200s\": %s",
+		    path, strerror(errno));
+		return 0;
+	}
+	path = resolved;
+
+	user_paths = find_allow_paths(user, 0);
+	if (user_paths != NULL) {
+		matched = path_matches_list(user_paths, path);
+		if (matched == 1) {
+			is_allow = find_allow_flag(user, 0);
+			if (is_allow)
+				rc = 1;
+			goto out;
+		}
+	}
+
+	for (i = 0; i < num_user_groups; i++) {
+		group_paths = find_allow_paths(user_groups[i], 1);
+		if (group_paths != NULL) {
+			matched = path_matches_list(group_paths, path);
+			if (matched == 1) {
+				is_allow = find_allow_flag(
+				    user_groups[i], 1);
+				if (is_allow)
+					rc = 1;
+				goto out;
+			}
+		}
+	}
+
+	all_paths = find_allow_paths("*", 0);
+	if (all_paths != NULL) {
+		matched = path_matches_list(all_paths, path);
+		if (matched == 1) {
+			is_allow = find_allow_flag("*", 0);
+			if (is_allow)
+				rc = 1;
+			goto out;
+		}
+	}
+
+	rc = allow_negate_permits(user, path);
+out:
+	return rc;
+}
+
+/*
+ * deny_matches: returns 1 if path is denied, 0 if allowed through.
+ * Rules are looked up in the same order as for allow_permits.
+ */
+static int
+deny_matches(char *path, char *user)
+{
+	char *user_paths, *all_paths, *group_paths;
+	int rc = 0, matched, is_deny;
+	int i;
+	char resolved[PATH_MAX];
+
+	if (resolve_path(path, resolved) == -1) {
+		debug("DenyFiles: cannot resolve \"%.200s\": %s",
+		    path, strerror(errno));
+		return 1;
+	}
+	path = resolved;
+
+	user_paths = find_deny_paths(user, 0);
+	if (user_paths != NULL) {
+		matched = path_matches_list(user_paths, path);
+		if (matched == 1) {
+			is_deny = find_deny_flag(user, 0);
+			if (is_deny)
+				rc = 1;
+			goto out;
+		}
+	}
+
+	for (i = 0; i < num_user_groups; i++) {
+		group_paths = find_deny_paths(user_groups[i], 1);
+		if (group_paths != NULL) {
+			matched = path_matches_list(group_paths, path);
+			if (matched == 1) {
+				is_deny = find_deny_flag(
+				    user_groups[i], 1);
+				if (is_deny)
+					rc = 1;
+				goto out;
+			}
+		}
+	}
+
+	all_paths = find_deny_paths("*", 0);
+	if (all_paths != NULL) {
+		matched = path_matches_list(all_paths, path);
+		if (matched == 1) {
+			is_deny = find_deny_flag("*", 0);
+			if (is_deny)
+				rc = 1;
+			goto out;
+		}
+	}
+
+	rc = deny_negate_matches(user, path);
+out:
+	return rc;
+}
+
+/*
+ * Returns 1 if the client may access path under the AllowFiles and
+ * DenyFiles rules, 0 if the request must be refused.  Both lists apply when
+ * both are configured for the user.
+ */
+static int
+path_permitted(char *path)
+{
+	if (allow_files && find_allow_paths(login_user, 0) != NULL &&
+	    !allow_permits(path, login_user)) {
+		debug("AllowFiles: permission denied for \"%.200s\"", path);
+		return 0;
+	}
+	if (deny_files && find_deny_paths(login_user, 0) != NULL &&
+	    deny_matches(path, login_user)) {
+		debug("DenyFiles: permission denied for \"%.200s\"", path);
+		return 0;
+	}
+	return 1;
+}
+
+/* End of AllowFiles/DenyFiles support */
 
 /* Maximum data read that we are willing to accept */
 #define SFTP_MAX_READ_LENGTH (SFTP_MAX_MSG_LENGTH - 1024)
@@ -832,6 +1387,8 @@ process_open(uint32_t id)
 	    (flags & (O_CREAT|O_TRUNC)) != 0)) {
 		verbose("Refusing open request in read-only mode");
 		status = SSH2_FX_PERMISSION_DENIED;
+	} else if (!path_permitted(name)) {
+		status = SSH2_FX_PERMISSION_DENIED;
 	} else if (handle_limit_reached()) {
 		verbose("Refusing open request: too many open handles");
 		status = SSH2_FX_FAILURE;
@@ -987,13 +1544,17 @@ process_do_stat(uint32_t id, int do_lstat)
 
 	debug3("request %u: %sstat", id, do_lstat ? "l" : "");
 	verbose("%sstat name \"%s\"", do_lstat ? "l" : "", name);
-	r = do_lstat ? lstat(name, &st) : stat(name, &st);
-	if (r == -1) {
-		status = errno_to_portable(errno);
+	if (!path_permitted(name)) {
+		status = SSH2_FX_PERMISSION_DENIED;
 	} else {
-		stat_to_attrib(&st, &a);
-		send_attrib(id, &a);
-		status = SSH2_FX_OK;
+		r = do_lstat ? lstat(name, &st) : stat(name, &st);
+		if (r == -1) {
+			status = errno_to_portable(errno);
+		} else {
+			stat_to_attrib(&st, &a);
+			send_attrib(id, &a);
+			status = SSH2_FX_OK;
+		}
 	}
 	if (status != SSH2_FX_OK)
 		send_status(id, status);
@@ -1074,6 +1635,11 @@ process_setstat(uint32_t id)
 		fatal_fr(r, "parse");
 
 	debug("request %u: setstat name \"%s\"", id, name);
+	if (!path_permitted(name)) {
+		send_status(id, SSH2_FX_PERMISSION_DENIED);
+		free(name);
+		return;
+	}
 	if (a.flags & SSH2_FILEXFER_ATTR_SIZE) {
 		logit("set \"%s\" size %llu",
 		    name, (unsigned long long)a.size);
@@ -1186,6 +1752,10 @@ process_opendir(uint32_t id)
 
 	debug3("request %u: opendir", id);
 	logit("opendir \"%s\"", path);
+	if (!path_permitted(path)) {
+		status = SSH2_FX_PERMISSION_DENIED;
+		goto sendstatus;
+	}
 	if (handle_limit_reached()) {
 		verbose("Refusing opendir request: too many open handles");
 		status = SSH2_FX_FAILURE;
@@ -1207,6 +1777,7 @@ process_opendir(uint32_t id)
 		}
 
 	}
+sendstatus:
 	if (status != SSH2_FX_OK)
 		send_status(id, status);
 	free(path);
@@ -1281,6 +1852,11 @@ process_remove(uint32_t id)
 
 	debug3("request %u: remove", id);
 	logit("remove name \"%s\"", name);
+	if (!path_permitted(name)) {
+		send_status(id, SSH2_FX_PERMISSION_DENIED);
+		free(name);
+		return;
+	}
 	r = unlink(name);
 	status = (r == -1) ? errno_to_portable(errno) : SSH2_FX_OK;
 	send_status(id, status);
@@ -1302,6 +1878,11 @@ process_mkdir(uint32_t id)
 	    a.perm & 07777 : 0777;
 	debug3("request %u: mkdir", id);
 	logit("mkdir name \"%s\" mode 0%o", name, mode);
+	if (!path_permitted(name)) {
+		send_status(id, SSH2_FX_PERMISSION_DENIED);
+		free(name);
+		return;
+	}
 	r = mkdir(name, mode);
 	status = (r == -1) ? errno_to_portable(errno) : SSH2_FX_OK;
 	send_status(id, status);
@@ -1319,6 +1900,11 @@ process_rmdir(uint32_t id)
 
 	debug3("request %u: rmdir", id);
 	logit("rmdir name \"%s\"", name);
+	if (!path_permitted(name)) {
+		send_status(id, SSH2_FX_PERMISSION_DENIED);
+		free(name);
+		return;
+	}
 	r = rmdir(name);
 	status = (r == -1) ? errno_to_portable(errno) : SSH2_FX_OK;
 	send_status(id, status);
@@ -1366,7 +1952,9 @@ process_rename(uint32_t id)
 	debug3("request %u: rename", id);
 	logit("rename old \"%s\" new \"%s\"", oldpath, newpath);
 	status = SSH2_FX_FAILURE;
-	if (lstat(oldpath, &sb) == -1)
+	if (!path_permitted(oldpath) || !path_permitted(newpath))
+		status = SSH2_FX_PERMISSION_DENIED;
+	else if (lstat(oldpath, &sb) == -1)
 		status = errno_to_portable(errno);
 	else if (S_ISREG(sb.st_mode)) {
 		/* Race-free rename of regular files */
@@ -1424,7 +2012,9 @@ process_readlink(uint32_t id)
 
 	debug3("request %u: readlink", id);
 	verbose("readlink \"%s\"", path);
-	if ((len = readlink(path, buf, sizeof(buf) - 1)) == -1)
+	if (!path_permitted(path))
+		send_status(id, SSH2_FX_PERMISSION_DENIED);
+	else if ((len = readlink(path, buf, sizeof(buf) - 1)) == -1)
 		send_status(id, errno_to_portable(errno));
 	else {
 		Stat s;
@@ -1449,9 +2039,13 @@ process_symlink(uint32_t id)
 
 	debug3("request %u: symlink", id);
 	logit("symlink old \"%s\" new \"%s\"", oldpath, newpath);
-	/* this will fail if 'newpath' exists */
-	r = symlink(oldpath, newpath);
-	status = (r == -1) ? errno_to_portable(errno) : SSH2_FX_OK;
+	if (!path_permitted(newpath)) {
+		status = SSH2_FX_PERMISSION_DENIED;
+	} else {
+		/* this will fail if 'newpath' exists */
+		r = symlink(oldpath, newpath);
+		status = (r == -1) ? errno_to_portable(errno) : SSH2_FX_OK;
+	}
 	send_status(id, status);
 	free(oldpath);
 	free(newpath);
@@ -1469,8 +2063,12 @@ process_extended_posix_rename(uint32_t id)
 
 	debug3("request %u: posix-rename", id);
 	logit("posix-rename old \"%s\" new \"%s\"", oldpath, newpath);
-	r = rename(oldpath, newpath);
-	status = (r == -1) ? errno_to_portable(errno) : SSH2_FX_OK;
+	if (!path_permitted(oldpath) || !path_permitted(newpath)) {
+		status = SSH2_FX_PERMISSION_DENIED;
+	} else {
+		r = rename(oldpath, newpath);
+		status = (r == -1) ? errno_to_portable(errno) : SSH2_FX_OK;
+	}
 	send_status(id, status);
 	free(oldpath);
 	free(newpath);
@@ -1488,7 +2086,9 @@ process_extended_statvfs(uint32_t id)
 	debug3("request %u: statvfs", id);
 	logit("statvfs \"%s\"", path);
 
-	if (statvfs(path, &st) != 0)
+	if (!path_permitted(path))
+		send_status(id, SSH2_FX_PERMISSION_DENIED);
+	else if (statvfs(path, &st) != 0)
 		send_status(id, errno_to_portable(errno));
 	else
 		send_statvfs(id, &st);
@@ -1527,8 +2127,12 @@ process_extended_hardlink(uint32_t id)
 
 	debug3("request %u: hardlink", id);
 	logit("hardlink old \"%s\" new \"%s\"", oldpath, newpath);
-	r = link(oldpath, newpath);
-	status = (r == -1) ? errno_to_portable(errno) : SSH2_FX_OK;
+	if (!path_permitted(oldpath) || !path_permitted(newpath)) {
+		status = SSH2_FX_PERMISSION_DENIED;
+	} else {
+		r = link(oldpath, newpath);
+		status = (r == -1) ? errno_to_portable(errno) : SSH2_FX_OK;
+	}
 	send_status(id, status);
 	free(oldpath);
 	free(newpath);
@@ -1564,6 +2168,10 @@ process_extended_lsetstat(uint32_t id)
 		fatal_fr(r, "parse");
 
 	debug("request %u: lsetstat name \"%s\"", id, name);
+	if (!path_permitted(name)) {
+		status = SSH2_FX_PERMISSION_DENIED;
+		goto out;
+	}
 	if (a.flags & SSH2_FILEXFER_ATTR_SIZE) {
 		/* nonsensical for links */
 		status = SSH2_FX_BAD_MESSAGE;
@@ -2133,6 +2741,26 @@ sftp_server_main(int argc, char **argv, struct passwd *user_pw)
 
 	logit("session opened for local user %s from [%s]",
 	    pw->pw_name, client_addr);
+
+	login_user = xstrdup(pw->pw_name);
+
+	/*
+	 * sshd passes the AllowFiles/DenyFiles rules in the environment, for
+	 * both the external sftp-server and internal-sftp.
+	 */
+	if ((cp = getenv("SSHD_ALLOWFILES")) != NULL && *cp != '\0') {
+		parse_allow_rules(cp);
+		allow_files = 1;
+	}
+	if ((cp = getenv("SSHD_DENYFILES")) != NULL && *cp != '\0') {
+		parse_deny_rules(cp);
+		deny_files = 1;
+	}
+	/* Only users named by a rule are restricted; others pay no cost. */
+	if (((allow_files && find_allow_paths(login_user, 0) != NULL) ||
+	    (deny_files && find_deny_paths(login_user, 0) != NULL)) &&
+	    (cp = getenv("SSHD_FILES_GROUPS")) != NULL)
+		load_user_groups(cp);
 
 	in = STDIN_FILENO;
 	out = STDOUT_FILENO;

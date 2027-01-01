@@ -137,6 +137,75 @@ The default is
 Note that disabling agent forwarding does not improve security
 unless users are also denied shell access, as they can always install
 their own forwarders.
+.It Cm AllowFiles
+Restricts the files and directories that the SFTP subsystem
+.Pq both Xr sftp-server 8 and Cm internal-sftp
+makes available to users.
+.Pp
+The argument consists of one or more rules separated by
+whitespace.  If multiple rules are specified, the argument
+must be enclosed in double quotes.
+Each rule has the form
+.Ar name Ns : Ns Ar path ,
+where
+.Ar name
+is a user name or a group name preceded by
+.Ql + .
+Within a rule,
+.Ar path
+is a comma-separated list of files or directories.
+Paths within a rule cannot be separated by whitespace.
+A rule with a leading
+.Ql \&!
+applies to everyone except the named user or group.
+.Pp
+A
+.Ar path
+containing
+.Ql *
+is a pattern in which the asterisk also matches
+.Ql / .
+For example,
+.Pa /data/*
+matches
+.Pa /data
+and everything beneath it.
+A
+.Ar path
+without an asterisk matches that file or directory and the files directly
+inside it.
+Before comparison with the rules, each requested path is resolved,
+following symbolic links and
+.Dq ..
+components.
+.Pp
+Only users who are named by user name in a rule are restricted.
+Rules for groups, for
+.Ql *
+and with a leading
+.Ql \&!
+apply only to users who are restricted in this way.
+A restricted user can access only the paths matched by the rules that apply to
+that user.
+.Pp
+Requests that name a path, such as opening, creating, removing, renaming or
+changing a file or directory, are checked.
+Requests that only resolve a path name, and requests on a file or directory
+that is already open, are not checked.
+.Pp
+The check is made before a request is carried out.
+A user who can change the files or directories under a permitted path while
+making requests, for example by replacing a directory with a symbolic link,
+may be able to access other files.
+This keyword is therefore not a substitute for
+.Cm ChrootDirectory .
+It does not restrict shell or command execution.
+.Pp
+For example:
+.Bd -literal -offset indent
+AllowFiles "anoncvs:/var/cvs/*,/var/tmp/*"
+.Ed
+
 .It Cm AllowGroups
 This keyword can be followed by a list of group name patterns, separated
 by spaces.
@@ -675,6 +744,25 @@ connection alongside trusted traffic, then compression may leak information
 about session contents.
 For this reason, it is not recommended to enable compression for connections
 that share trusted and untrusted traffic.
+.It Cm DenyFiles
+Refuses SFTP requests for the listed files and directories.
+The argument has the same form as for
+.Cm AllowFiles ,
+and the same requests are checked.
+Only a user who is named by user name in a rule is restricted.
+If both
+.Cm AllowFiles
+and
+.Cm DenyFiles
+apply to a user, a request is carried out only if its path is permitted by
+.Cm AllowFiles
+and not matched by
+.Cm DenyFiles .
+.Pp
+For example:
+.Bd -literal -offset indent
+DenyFiles "anoncvs:/etc/*,/root/*"
+.Ed
 .It Cm DenyGroups
 This keyword can be followed by a list of group name patterns, separated
 by spaces.
