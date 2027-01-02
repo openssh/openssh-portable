@@ -776,9 +776,15 @@ fi
 # If PuTTY is present, new enough and we are running a PuTTY test, prepare
 # keys and configuration.
 REGRESS_INTEROP_PUTTY=no
-if test -x "$PUTTYGEN" -a -x "$PLINK" &&
-    "$PUTTYGEN" --help 2>&1 | grep -- --new-passphrase >/dev/null; then
-	REGRESS_INTEROP_PUTTY=yes
+if test -x "$PUTTYGEN" -a -x "$PLINK"; then
+	PUTTYCLI=yes
+	if test "x$os" = "xcygwin" && file "$PUTTYGEN" 2>/dev/null | sed 's/.*://' | grep 'GUI' >/dev/null; then
+		PUTTYCLI=no
+	fi
+
+	if test "x$PUTTYCLI" = "xyes" && "$PUTTYGEN" --help 2>&1 | grep -- --new-passphrase >/dev/null; then
+		REGRESS_INTEROP_PUTTY=yes
+	fi
 fi
 case "$SCRIPT" in
 *putty*)	;;
